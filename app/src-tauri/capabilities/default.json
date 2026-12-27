@@ -26,6 +26,7 @@
     "allow-home-folder",
     "allow-android-pick-file",
     "allow-android-pick-folder",
+    "allow-android-export-output",
     "allow-bundled-ng-version",
     "allow-local-roots",
     "allow-reveal",
