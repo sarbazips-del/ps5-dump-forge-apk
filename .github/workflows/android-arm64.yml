@@ -30,6 +30,8 @@ jobs:
       CARGO_TERM_COLOR: always
       ANDROID_NDK_VERSION: "28.2.13676358"
       CARGO_BUILD_JOBS: "4"
+      CARGO_PROFILE_RELEASE_LTO: "thin"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "4"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -41,9 +43,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Configure Gradle cache
-        uses: gradle/actions/setup-gradle@v6
+          cache: gradle
+          cache-dependency-path: app/src-tauri/tauri.conf.json
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
