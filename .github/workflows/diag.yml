@@ -20,18 +20,6 @@ jobs:
       - run: |
           rustup toolchain install --no-self-update
           rustc --version
-      - name: Check rustfmt diff
-        run: |
-          cargo fmt --all -- --check > /tmp/fmt.log 2>&1 || true
-          python3 - <<'PY'
-          from pathlib import Path
-          text = Path('/tmp/fmt.log').read_text(errors='replace')[:8000]
-          for i in range(0, len(text), 2500):
-              ch = text[i:i+2500].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
-              print(f"::notice title=fmt-{i//2500+1}::{ch}")
-          if not text.strip():
-              print("::notice title=fmt-clean::FMT CLEAN")
-          PY
       - name: Install Linux Tauri deps
         run: |
           sudo apt-get update
@@ -47,35 +35,10 @@ jobs:
           cargo clippy --workspace --all-targets --locked -- -D warnings 2>&1 | tee /tmp/clippy.log || true
           python3 - <<'PY'
           from pathlib import Path
-          text = Path('/tmp/clippy.log').read_text(errors='replace')
-          idx = text.find('error')
-          snip = text[max(0, idx-200):][:9000] if idx >= 0 else text[-3000:]
-          for i in range(0, len(snip), 2500):
-              ch = snip[i:i+2500].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+          lines = Path('/tmp/clippy.log').read_text(errors='replace').splitlines()
+          keep = [l for l in lines if not l.lstrip().startswith(('Downloaded ', 'Downloading ', 'Compiling ', 'Checking ', 'Locking '))]
+          tail = '\n'.join(keep)[-6000:]
+          for i in range(0, len(tail), 2500):
+              ch = tail[i:i+2500].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
               print(f"::notice title=clippy-{i//2500+1}::{ch}")
-          PY
-
-  arm64-emu-probe:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    continue-on-error: true
-    steps:
-      - name: Probe ARM64 runner virtualization capabilities
-        run: |
-          INFO=$( {
-            echo "arch=$(uname -m)"
-            echo "kernel=$(uname -r)"
-            echo "nproc=$(nproc)"
-            echo "mem=$(free -h | awk '/Mem:/{print $2}')"
-            echo "disk=$(df -h / | awk 'NR==2{print $4}')"
-            echo "kvm=$(ls -la /dev/kvm 2>&1 || true)"
-            echo "android_home=${ANDROID_HOME:-unset}"
-            echo "lscpu_virt=$(lscpu | grep -iE 'model|virt|flag' | head -n 5 || true)"
-            echo "adb=$(which adb 2>&1 || echo none)"
-          } )
-          python3 - <<'PY'
-          import subprocess
-          out = subprocess.check_output("uname -m; ls -la /dev/kvm 2>&1 || true; nproc; free -h | awk '/Mem:/{print $2}'; df -h / | awk 'NR==2{print $4}'; echo ANDROID_HOME=${ANDROID_HOME:-unset}; which adb 2>&1 || true; which qemu-system-aarch64 2>&1 || true", shell=True, text=True)
-          enc = out.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
-          print(f"::notice title=arm64-probe::{enc}")
           PY
