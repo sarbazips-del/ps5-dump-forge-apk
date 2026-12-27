@@ -415,8 +415,8 @@ export const APP_NAME = web ? "Dump Forge" : "PS5 Dump Forge";
 export const pick = (o: PickOptions): Promise<string | null> => transport.pick(o);
 export const pickFiles = (o: PickOptions): Promise<string[] | null> => transport.pickFiles(o);
 /** Android SAF pickers stage selected content URIs into app-private seekable files/folders. */
-export const pickAndroidFile = (): Promise<string | null> => invoke("android_pick_file");
-export const pickAndroidFolder = (): Promise<string | null> => invoke("android_pick_folder");
+export const pickAndroidFile = (): Promise<string | null> => invoke<string | null>("android_pick_file");
+export const pickAndroidFolder = (): Promise<string | null> => invoke<string | null>("android_pick_folder");
 
 export const useOffline = transport.useOffline;
 
