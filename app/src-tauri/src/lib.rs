@@ -512,6 +512,8 @@ async fn android_copy_local_file_to_uri<R: tauri::Runtime>(
     target: tauri_plugin_android_fs::FsUri,
     expected_len: u64,
 ) -> Result<u64, String> {
+    use std::io::Write;
+
     let destination = fs.open_file_writable(&target).await
         .map_err(|e| format!("Cannot open the selected Android destination: {e}"))?;
     let copied = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<u64> {
