@@ -24,6 +24,8 @@
     "allow-list-dir",
     "allow-free-space",
     "allow-home-folder",
+    "allow-android-pick-file",
+    "allow-android-pick-folder",
     "allow-bundled-ng-version",
     "allow-local-roots",
     "allow-reveal",
