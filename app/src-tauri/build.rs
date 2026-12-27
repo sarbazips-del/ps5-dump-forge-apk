@@ -58,7 +58,7 @@ fn main() {
 
         let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is set by Cargo"));
         let pthread_stub = out_dir.join("libpthread.a");
-        fs::write(&pthread_stub, b"!<arch>\\n").expect("write Android pthread compatibility archive");
+        fs::write(&pthread_stub, b"!<arch>\n").expect("write Android pthread compatibility archive");
         println!("cargo:rustc-link-search=native={}", out_dir.display());
 
         // unrar_sys bundles C++ objects and deliberately does not choose a C++ runtime.
