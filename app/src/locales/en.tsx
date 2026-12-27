@@ -311,6 +311,9 @@ const en = {
     showFinder: "Show in Finder",
     showExplorer: "Show in Explorer",
     showFolder: "Show in folder",
+    exportOutput: "Export to Android storage",
+    exportingOutput: "Exporting…",
+    exportedOutput: "Exported",
     packTag: {
       lz4Pack: (level: string) => `LZ4 pack · ${level}`,
       lz4Unpack: "LZ4 unpack",
