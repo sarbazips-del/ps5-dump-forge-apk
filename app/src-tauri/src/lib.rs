@@ -506,48 +506,123 @@ async fn android_pick_folder(_app: AppHandle) -> Result<Option<String>, String> 
 }
 
 #[cfg(target_os = "android")]
-#[tauri::command]
-async fn android_export_output(app: AppHandle, source: PathBuf) -> Result<Option<String>, String> {
-    use tauri_plugin_android_fs::AndroidFsExt;
-
-    let metadata = std::fs::metadata(&source)
-        .map_err(|e| format!("Cannot inspect the output file: {e}"))?;
-    if !metadata.is_file() {
-        return Err("Android Export currently accepts single output files. Folder export is not supported by this action.".to_string());
-    }
-    let expected_len = metadata.len();
-    let file_name = source.file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| !name.is_empty())
-        .unwrap_or("PS5-Dump-Forge-output.bin")
-        .to_string();
-
-    // SAF's Create Document flow lets the user choose Downloads, an SD card or a USB
-    // storage provider. The provider may return a pipe; copy is sequential and bounded.
-    let uri = app.android_fs_async().picker()
-        .save_file(None, &file_name, None, false).await
-        .map_err(|e| format!("Android save dialog failed: {e}"))?;
-    let Some(uri) = uri else { return Ok(None) };
-
-    let destination = app.android_fs_async().open_file_writable(&uri).await
+async fn android_copy_local_file_to_uri<R: tauri::Runtime>(
+    fs: &tauri_plugin_android_fs::api::api_async::AndroidFs<R>,
+    source: PathBuf,
+    target: tauri_plugin_android_fs::FsUri,
+    expected_len: u64,
+) -> Result<u64, String> {
+    let destination = fs.open_file_writable(&target).await
         .map_err(|e| format!("Cannot open the selected Android destination: {e}"))?;
-
-    let source_for_worker = source.clone();
     let copied = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<u64> {
-        let mut input = std::fs::File::open(&source_for_worker)?;
+        let mut input = std::fs::File::open(&source)?;
         let mut output = destination;
         let copied = std::io::copy(&mut input, &mut output)?;
         output.flush()?;
         Ok(copied)
     }).await.map_err(|e| format!("Android export worker failed: {e}"))?
-        .map_err(|e| format!("Could not stream the output to Android storage: {e}"))?;
+        .map_err(|e| format!("Could not stream an output file to Android storage: {e}"))?;
 
     if copied != expected_len {
-        let _ = app.android_fs_async().remove_file(&uri).await;
+        let _ = fs.remove_file(&target).await;
         return Err(format!("Android provider received an incomplete output: expected {expected_len} bytes, wrote {copied} bytes"));
     }
+    Ok(copied)
+}
 
-    Ok(Some(file_name))
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn android_export_output(app: AppHandle, source: PathBuf) -> Result<Option<String>, String> {
+    use tauri_plugin_android_fs::AndroidFsExt;
+
+    let metadata = std::fs::symlink_metadata(&source)
+        .map_err(|e| format!("Cannot inspect the output: {e}"))?;
+    if metadata.file_type().is_symlink() {
+        return Err("Refusing to export a symbolic link".to_string());
+    }
+
+    let fs = app.android_fs_async();
+    if metadata.is_file() {
+        let file_name = source.file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| !name.is_empty())
+            .unwrap_or("PS5-Dump-Forge-output.bin")
+            .to_string();
+
+        // SAF's Create Document flow lets the user choose Downloads, an SD card or a USB
+        // storage provider. The provider may return a pipe; copy is sequential and bounded.
+        let uri = fs.picker().save_file(None, &file_name, None, false).await
+            .map_err(|e| format!("Android save dialog failed: {e}"))?;
+        let Some(uri) = uri else { return Ok(None) };
+        android_copy_local_file_to_uri(fs, source, uri, metadata.len()).await?;
+        return Ok(Some(file_name));
+    }
+
+    if !metadata.is_dir() {
+        return Err("The selected output is not a regular file or directory".to_string());
+    }
+
+    // A folder output is exported as a new child folder under the SAF directory selected
+    // by the user. Nothing is written to a provider until the user chooses the destination.
+    let parent_uri = fs.picker().pick_dir(None, false).await
+        .map_err(|e| format!("Android destination folder picker failed: {e}"))?;
+    let Some(parent_uri) = parent_uri else { return Ok(None) };
+    let folder_name = source.file_name()
+        .and_then(|name| name.to_str())
+        .map(|name| android_safe_component(name, "PS5-Dump-Forge-output"))
+        .unwrap_or_else(|| "PS5-Dump-Forge-output".to_string());
+    let destination_root = fs.create_new_dir(&parent_uri, &folder_name).await
+        .map_err(|e| format!("Cannot create the output folder in Android storage: {e}"))?;
+
+    let mut pending = vec![(source.clone(), PathBuf::new())];
+    let mut visited = 0usize;
+    let mut file_count = 0usize;
+    let mut total_bytes = 0u64;
+
+    while let Some((source_dir, relative_dir)) = pending.pop() {
+        let entries = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<Vec<(PathBuf, String, bool, bool, u64)>> {
+            let mut rows = Vec::new();
+            for entry in std::fs::read_dir(&source_dir)? {
+                let entry = entry?;
+                let path = entry.path();
+                let metadata = std::fs::symlink_metadata(&path)?;
+                let kind = metadata.file_type();
+                // Do not follow symlinks out of the selected output tree.
+                if kind.is_symlink() || (!metadata.is_dir() && !metadata.is_file()) {
+                    continue;
+                }
+                let name = entry.file_name().into_string().map_err(|_| std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Output contains a filename that is not valid UTF-8",
+                ))?;
+                rows.push((path, name, metadata.is_dir(), metadata.is_file(), metadata.len()));
+            }
+            Ok(rows)
+        }).await.map_err(|e| format!("Android export directory worker failed: {e}"))?
+            .map_err(|e| format!("Cannot read an output directory: {e}"))?;
+
+        for (path, name, is_dir, is_file, length) in entries {
+            visited += 1;
+            if visited > 250_000 {
+                return Err("The output contains more than 250,000 entries; Android export stopped to keep memory and operation time bounded. Partial files may remain in the selected destination.".to_string());
+            }
+            let safe_name = android_safe_component(&name, "unnamed");
+            let relative = relative_dir.join(safe_name);
+            if is_dir {
+                fs.create_dir_all(&destination_root, &relative).await
+                    .map_err(|e| format!("Cannot create an output subfolder in Android storage: {e}"))?;
+                pending.push((path, relative));
+            } else if is_file {
+                let uri = fs.create_new_file(&destination_root, &relative, None).await
+                    .map_err(|e| format!("Cannot create an output file in Android storage: {e}"))?;
+                let copied = android_copy_local_file_to_uri(fs, path, uri, length).await?;
+                file_count += 1;
+                total_bytes = total_bytes.saturating_add(copied);
+            }
+        }
+    }
+
+    Ok(Some(format!("{folder_name}: {file_count} files, {total_bytes} bytes")))
 }
 
 #[cfg(not(target_os = "android"))]
