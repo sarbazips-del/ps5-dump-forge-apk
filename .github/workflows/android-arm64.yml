@@ -78,13 +78,10 @@ jobs:
           import json, pathlib, sys
           metadata = json.loads(pathlib.Path(sys.argv[1]).read_text())
           package = next(p for p in metadata["packages"] if p["name"] == "ps5-dump-forge-gui")
-          target = next((t for t in package["targets"] if "lib" in t["kind"]), None)
-          if target is None:
-              raise SystemExit("Tauri Android requires src/lib.rs and a Rust library target")
           required = {"staticlib", "cdylib", "rlib"}
-          missing = required.difference(target["crate_types"])
-          if missing:
-              raise SystemExit(f"Android library is missing crate types: {sorted(missing)}")
+          target = next((t for t in package["targets"] if required.issubset(set(t["crate_types"]))), None)
+          if target is None:
+              raise SystemExit("Tauri Android requires a library target with staticlib, cdylib and rlib crate types")
           print(f"Android library target verified: {target['crate_types']}")
           PY
 
