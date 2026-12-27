@@ -357,11 +357,11 @@ fn android_safe_component(name: &str, fallback: &str) -> String {
 
 #[cfg(target_os = "android")]
 fn android_prune_idle_imports(app: &AppHandle, imports_dir: &Path) {
-    let jobs = app.try_state::<AppState>().and_then(|state| state.jobs.get().cloned());
+    let state = app.try_state::<AppState>();
     let Ok(entries) = std::fs::read_dir(imports_dir) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
-        if jobs.as_ref().is_some_and(|jobs| jobs.uses(&path)) {
+        if state.as_ref().is_some_and(|state| state.jobs.get().is_some_and(|jobs| jobs.uses(&path))) {
             continue;
         }
         if path.is_dir() {
@@ -386,18 +386,20 @@ async fn android_copy_stream(
     let file_name = destination.file_name().and_then(|s| s.to_str()).unwrap_or("source.bin");
     let partial = parent.join(format!(".{file_name}.{stamp}.partial"));
 
+    let partial_for_worker = partial.clone();
     let copy_result = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<u64> {
         let mut input = source;
-        let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&partial)?;
+        let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&partial_for_worker)?;
         let copied = std::io::copy(&mut input, &mut output)?;
         output.sync_all()?;
-        std::fs::rename(&partial, &destination)?;
+        std::fs::rename(&partial_for_worker, &destination)?;
         Ok(copied)
     }).await.map_err(|e| format!("Android import worker failed: {e}"))?;
 
     let copied = match copy_result {
         Ok(n) => n,
         Err(e) => {
+            let _ = std::fs::remove_file(&partial);
             return Err(format!("Could not stream the selected Android file into app storage: {e}"));
         }
     };
@@ -416,7 +418,6 @@ async fn android_pick_file(app: AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_android_fs::AndroidFsExt;
 
     let imports = android_imports_dir(&app)?;
-    android_prune_idle_imports(&app, &imports);
 
     let (name, length, source) = {
         let fs = app.android_fs_async();
@@ -430,6 +431,7 @@ async fn android_pick_file(app: AppHandle) -> Result<Option<String>, String> {
         (name, length, source)
     };
 
+    android_prune_idle_imports(&app, &imports);
     let name = android_safe_component(&name, "game-image.bin");
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
     let destination = imports.join(format!("{stamp}-{name}"));
@@ -449,7 +451,6 @@ async fn android_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_android_fs::AndroidFsExt;
 
     let imports = android_imports_dir(&app)?;
-    android_prune_idle_imports(&app, &imports);
 
     let (root_uri, root_name) = {
         let fs = app.android_fs_async();
@@ -460,6 +461,7 @@ async fn android_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
         (uri, name)
     };
 
+    android_prune_idle_imports(&app, &imports);
     let safe_root = android_safe_component(&root_name, "game-folder");
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
     let destination = imports.join(format!("{stamp}-{safe_root}"));
