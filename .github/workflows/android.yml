@@ -117,6 +117,20 @@ jobs:
           PY
           fi
 
+      - name: Report APK verification summary
+        if: success()
+        run: |
+          if [[ -f /tmp/android-build.log ]]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          text = Path('/tmp/android-build.log').read_text(errors='replace')
+          idx = text.rfind('=== Verifying ')
+          summary = text[idx:] if idx >= 0 else text[-3500:]
+          enc = summary[-3500:].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print(f"::notice title=apk-verification::{enc}")
+          PY
+          fi
+
       - name: Upload ARM64 Release APK artifact
         uses: actions/upload-artifact@v7
         with:

@@ -115,8 +115,8 @@ fi
 python3 app/src-tauri/android-overlay/patch-android-project.py
 
 # 3. Build optimized ARM64-only RELEASE APK (NO --debug flag!)
-echo "Running: npm run tauri -- android build -- --apk --target aarch64"
-(cd app && npm run tauri -- android build -- --apk --target aarch64)
+echo "Running: npx tauri android build --apk --target aarch64 --ci"
+(cd app && npx tauri android build --apk --target aarch64 --ci)
 
 # 4. Locate built ARM64 release APK
 APK_SEARCH_ROOT="app/src-tauri/gen/android/app/build/outputs/apk"
