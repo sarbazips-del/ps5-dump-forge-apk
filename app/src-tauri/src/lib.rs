@@ -581,7 +581,7 @@ async fn local_roots(app: AppHandle) -> Result<Vec<PathBuf>, String> {
         let mut candidates: Vec<PathBuf> = if cfg!(target_os = "android") {
             Vec::new()
         } else if cfg!(windows) {
-            ('A'..='Z').map(|d| PathBuf::from(format!("{d}:\\\\}"))).collect()
+            ('A'..='Z').map(|d| PathBuf::from(format!("{d}:\\"))).collect()
         } else {
             ["/Volumes", "/media", "/run/media", "/mnt"].map(PathBuf::from).into()
         };
