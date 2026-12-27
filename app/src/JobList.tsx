@@ -275,7 +275,13 @@ const JobCard = memo(function JobCard(props: {
   const failedHere = !!result && "Err" in result && !cancelled;
   const crumbs = job.stages?.length && (running || failedHere) ? <Crumbs job={job} /> : null;
   const report = result && "Ok" in result ? result.Ok : null;
-  const exportableAndroidFile = IS_ANDROID && !!report && /\.(pkg|exfat|ffpkg|ffpfs|ffpfsc)$/i.test(report.output);
+  const exportableAndroidFile = IS_ANDROID && !!report && (
+    /\\.(pkg|exfat|ffpkg|ffpfs|ffpfsc)$/i.test(report.output) ||
+    job.request?.format === "folder" ||
+    !!job.request?.extract?.length ||
+    !!job.request?.transfer?.length ||
+    !!job.request?.dlc?.length
+  );
   const type = jobType(job.request);
   const reads = READS.includes(type);
   // Build's own jobs. Not a `patch_base` one: Workbench's patch tools send it too, and Build would drop the patch.
