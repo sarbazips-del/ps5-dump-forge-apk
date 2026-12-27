@@ -36,7 +36,7 @@ jobs:
         run: scripts/check-versions.sh
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -97,7 +97,25 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: scripts/release-android.sh
+        run: |
+          set -o pipefail
+          scripts/release-android.sh 2>&1 | tee /tmp/android-build.log
+
+      - name: Report build log tail on failure
+        if: failure()
+        run: |
+          if [[ -f /tmp/android-build.log ]]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          text = Path('/tmp/android-build.log').read_text(errors='replace')
+          tail = text[-12000:]
+          # Emit up to 4 annotation chunks (~3000 chars each) so errors are visible via GitHub API.
+          chunks = [tail[i:i+3000] for i in range(0, len(tail), 3000)][-4:]
+          for idx, ch in enumerate(chunks, 1):
+              enc = ch.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f"::error title=android-build-log-{idx}::{enc}")
+          PY
+          fi
 
       - name: Upload ARM64 Release APK artifact
         uses: actions/upload-artifact@v7

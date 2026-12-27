@@ -110,7 +110,7 @@ fi
 
 # 2. Initialize Tauri 2 Android project if missing & apply Forge overlay
 if [[ ! -d app/src-tauri/gen/android ]]; then
-  (cd app && npm run tauri -- android init --ci --skip-targets-install)
+  (cd app && npx tauri android init --ci --skip-targets-install)
 fi
 python3 app/src-tauri/android-overlay/patch-android-project.py
 
