@@ -21,6 +21,9 @@
   },
   "bundle": {
     "active": true,
+    "android": {
+      "minSdkVersion": 34
+    },
     "targets": [
       "app"
     ],
