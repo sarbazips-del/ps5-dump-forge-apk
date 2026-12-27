@@ -1,0 +1,217 @@
+name: Android ARM64 Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_to_release:
+        description: "Attach this APK to the matching GitHub Release (requires an existing release)"
+        required: true
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-arm64-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android-arm64:
+    name: Build and verify Android ARM64 Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+      ANDROID_NDK_VERSION: "28.2.13676358"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}"
+          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Install pinned Rust toolchain and ARM64 Android target
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add aarch64-linux-android
+          rustc --version
+          rustup target list --installed
+
+      - name: Check project versions
+        run: scripts/check-versions.sh
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Initialize the Tauri Android project
+        working-directory: app
+        run: npm run tauri android init -- --ci --skip-targets-install
+
+      - name: Configure ARM64-only Release APK signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          project="app/src-tauri/gen/android"
+          app_gradle="$project/app/build.gradle.kts"
+          test -f "$app_gradle"
+
+          mkdir -p "$project"
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" && -n "${ANDROID_KEYSTORE_PASSWORD:-}" && -n "${ANDROID_KEY_ALIAS:-}" ]]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/forge-release.jks"
+            key_alias="$ANDROID_KEY_ALIAS"
+            key_password="$ANDROID_KEYSTORE_PASSWORD"
+            echo "Signing mode: repository-provided persistent keystore."
+          else
+            key_alias="forge-temporary"
+            key_password="$(openssl rand -hex 24)"
+            keytool -genkeypair -v -keystore "$RUNNER_TEMP/forge-release.jks" \
+              -storetype JKS -storepass "$key_password" -keypass "$key_password" \
+              -alias "$key_alias" -keyalg RSA -keysize 3072 -validity 3650 \
+              -dname "CN=PS5 Dump Forge Temporary CI,O=PS5 Dump Forge,C=US"
+            echo "::warning::No persistent Android signing secrets configured; this run uses a temporary key. This APK cannot be assumed upgrade-compatible with another build."
+          fi
+
+          {
+            printf 'password=%s\n' "$key_password"
+            printf 'keyAlias=%s\n' "$key_alias"
+            printf 'storeFile=%s\n' "$RUNNER_TEMP/forge-release.jks"
+          } > "$project/keystore.properties"
+          chmod 600 "$project/keystore.properties" "$RUNNER_TEMP/forge-release.jks"
+
+          python3 - "$app_gradle" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          if "forgeArm64Only" in s:
+              raise SystemExit("Android Gradle file already contains forgeArm64Only configuration")
+          imports = "import java.io.FileInputStream\nimport java.util.Properties\n"
+          s = imports + s
+          s += r"""
+          
+          // PS5 Dump Forge CI: strictly one ABI and a signed optimized Release APK.
+          android {
+              defaultConfig {
+                  ndk {
+                      abiFilters += listOf("arm64-v8a")
+                  }
+              }
+              signingConfigs {
+                  create("forgeRelease") {
+                      val props = Properties()
+                      val propsFile = rootProject.file("keystore.properties")
+                      require(propsFile.isFile) { "Missing Android release keystore.properties" }
+                      props.load(FileInputStream(propsFile))
+                      keyAlias = props.getProperty("keyAlias")
+                      keyPassword = props.getProperty("password")
+                      storeFile = file(props.getProperty("storeFile"))
+                      storePassword = props.getProperty("password")
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("forgeRelease")
+                  }
+              }
+          }
+          """
+          p.write_text(s)
+          PY
+
+      - name: Build optimized ARM64 Release APK
+        working-directory: app
+        env:
+          CI: "true"
+        run: npm run tauri android build -- --apk --target aarch64 --ci
+
+      - name: Verify APK architecture, package, version, build type and signature
+        id: verify
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find app/src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' -print)
+          if [[ ${#apks[@]} -ne 1 ]]; then
+            printf 'Expected exactly one APK, found %s\n' "${#apks[@]}"
+            printf '%s\n' "${apks[@]}"
+            exit 1
+          fi
+          apk="${apks[0]}"
+          mkdir -p dist
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)"
+          output="dist/ps5-dump-forge-${version}-android-arm64.apk"
+          cp "$apk" "$output"
+
+          entries="$(unzip -Z1 "$output")"
+          abis="$(printf '%s\n' "$entries" | awk -F/ '$1=="lib" && NF>=3 {print $2}' | sort -u)"
+          test "$abis" = "arm64-v8a" || { echo "::error::Unexpected native ABI set: $abis"; exit 1; }
+          if printf '%s\n' "$entries" | grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/'; then
+            echo "::error::APK contains a forbidden ABI"
+            exit 1
+          fi
+
+          apksigner verify --verbose "$output"
+          badging="$(aapt dump badging "$output")"
+          printf '%s\n' "$badging" | grep -F "versionName='${version}'"
+          printf '%s\n' "$badging" | grep -F "package: name='io.github.quer3q.ps5-dump-forge'"
+          debuggable="$(apkanalyzer manifest debuggable "$output")"
+          test "$debuggable" = "false" || { echo "::error::APK is debuggable"; exit 1; }
+
+          echo "apk=$output" >> "$GITHUB_OUTPUT"
+          echo "size=$(stat -c '%s' "$output")" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$output" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "Verified: $output"
+          ls -lh "$output"
+
+      - name: Upload downloadable Actions artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ps5-dump-forge-android-arm64-release
+          path: ${{ steps.verify.outputs.apk }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach APK to the existing GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_to_release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APK_PATH: ${{ steps.verify.outputs.apk }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          for attempt in $(seq 1 60); do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" "$APK_PATH" --clobber
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::No GitHub Release for $tag appeared within 20 minutes; the APK remains available as an Actions artifact."
+          exit 1
