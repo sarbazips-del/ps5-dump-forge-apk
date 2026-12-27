@@ -520,12 +520,7 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
 /// Nothing at `to` (in the volume's case rules), then rename; a crash leaves only the `.part`.
 // ponytail: an entry created at `to` between the check and the rename is replaced (microseconds,
 // accepted); macOS exFAT supports neither link(), RENAME_EXCL nor clonefile.
-#[cfg(any(
-    target_os = "macos",
-    target_os = "linux",
-    target_os = "android",
-    target_os = "freebsd"
-))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android", target_os = "freebsd"))]
 fn checked_rename(from: &Path, to: &Path) -> io::Result<()> {
     match to.symlink_metadata() {
         Ok(_) => return Err(io::Error::from_raw_os_error(libc::EEXIST)),

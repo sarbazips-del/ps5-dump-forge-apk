@@ -130,7 +130,10 @@ class ForgeJobService : Service() {
                 val total = intent.getLongExtra(EXTRA_TOTAL, 0L)
                 val notif = buildProgressNotification(jobId, activeJobs[jobId] ?: title, stage, done, total)
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.notify(NOTIFICATION_ID_FOREGROUND, notif)
+                try {
+                    nm.notify(NOTIFICATION_ID_FOREGROUND, notif)
+                } catch (_: SecurityException) {
+                }
             }
             ACTION_CANCEL -> {
                 if (jobId > 0L) {
@@ -142,19 +145,30 @@ class ForgeJobService : Service() {
                 val detail = intent.getStringExtra(EXTRA_DETAIL) ?: ""
                 val displayTitle = activeJobs.remove(jobId) ?: title
                 postDoneNotification(jobId, displayTitle, ok, detail)
-                if (activeJobs.isEmpty()) {
+                val next = activeJobs.entries.firstOrNull()
+                if (next == null) {
                     releaseWakeLock()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 } else {
-                    val next = activeJobs.entries.first()
                     val notif = buildProgressNotification(next.key, next.value, "Running…", 0L, 0L)
                     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                    nm.notify(NOTIFICATION_ID_FOREGROUND, notif)
+                    try {
+                        nm.notify(NOTIFICATION_ID_FOREGROUND, notif)
+                    } catch (_: SecurityException) {
+                    }
                 }
             }
         }
         return START_NOT_STICKY
+    }
+
+    /** Required on Android 15+ (API 35+) when the system dataSync FGS timeout expires. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        activeJobs.clear()
+        releaseWakeLock()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -266,6 +280,9 @@ class ForgeJobService : Service() {
             .setContentIntent(contentIntent())
             .build()
         val id = 2000 + ((jobId and 0x3FFF).toInt())
-        nm.notify(id, notif)
+        try {
+            nm.notify(id, notif)
+        } catch (_: SecurityException) {
+        }
     }
 }

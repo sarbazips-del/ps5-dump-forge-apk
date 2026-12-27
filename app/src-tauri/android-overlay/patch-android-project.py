@@ -173,7 +173,7 @@ android {{
                 storePassword = System.getenv("FORGE_KEYSTORE_PASSWORD") ?: ""
                 keyAlias = System.getenv("FORGE_KEY_ALIAS") ?: ""
                 keyPassword = System.getenv("FORGE_KEY_PASSWORD") ?: ""
-                enableV1Signing = true
+                enableV1Signing = false
                 enableV2Signing = true
                 enableV3Signing = true
             }}

@@ -59,7 +59,9 @@ impl AppState {
             let running = self.running.clone();
             let outputs = self.outputs.clone();
             let connect = self.connect.as_ref().ok().cloned();
+            #[cfg(target_os = "android")]
             let notify_app = app.clone();
+            #[cfg(target_os = "android")]
             let protect_app = app.clone();
             let jobs = Jobs::new(move |event| {
                 if let Some(c) = &connect {
@@ -67,6 +69,7 @@ impl AppState {
                 }
                 let name = match &event {
                     Event::Stages { .. } => "job://stages",
+                    #[cfg(target_os = "android")]
                     Event::Progress {
                         job,
                         stage,
@@ -74,7 +77,6 @@ impl AppState {
                         total,
                         ..
                     } => {
-                        #[cfg(target_os = "android")]
                         android::notify_job_progress(
                             &notify_app,
                             *job,
@@ -83,10 +85,10 @@ impl AppState {
                             *done,
                             *total,
                         );
-                        #[cfg(not(target_os = "android"))]
-                        let _ = (&notify_app, job, stage, done, total);
                         "job://progress"
                     }
+                    #[cfg(not(target_os = "android"))]
+                    Event::Progress { .. } => "job://progress",
                     Event::Log { .. } => "job://log",
                     Event::Done { job, result } => {
                         running.fetch_sub(1, Ordering::SeqCst);
@@ -102,8 +104,8 @@ impl AppState {
                                     &report.output.display().to_string(),
                                 );
                             }
+                            #[cfg(target_os = "android")]
                             Err(e) => {
-                                #[cfg(target_os = "android")]
                                 android::notify_job_done(
                                     &notify_app,
                                     *job,
@@ -111,9 +113,9 @@ impl AppState {
                                     false,
                                     e,
                                 );
-                                #[cfg(not(target_os = "android"))]
-                                let _ = e;
                             }
+                            #[cfg(not(target_os = "android"))]
+                            Err(_) => {}
                         }
                         "job://done"
                     }
@@ -124,7 +126,10 @@ impl AppState {
                 jobs.set_external_busy(connect.writing_hook());
             }
             // A confirmed replace never takes the home folder, as Delete and Move keep it.
+            #[cfg(target_os = "android")]
             jobs.set_protected(Arc::new(move || protected_dirs(&protect_app)));
+            #[cfg(not(target_os = "android"))]
+            jobs.set_protected(Arc::new(|| std::env::home_dir().into_iter().collect()));
             jobs
         })
     }
@@ -396,17 +401,21 @@ fn bundled_ng_version() -> &'static str {
     ps5_dump_forge_lz4::runtime::NG_VERSION
 }
 
-#[tauri::command]
-fn home_folder(app: AppHandle) -> Option<PathBuf> {
+fn default_home_dir(app: &AppHandle) -> Option<PathBuf> {
     #[cfg(target_os = "android")]
     {
-        android::default_home(&app)
+        android::default_home(app)
     }
     #[cfg(not(target_os = "android"))]
     {
         let _ = app;
         std::env::home_dir().map(|h| dunce::simplified(&h).to_path_buf())
     }
+}
+
+#[tauri::command]
+async fn home_folder(app: AppHandle) -> Result<Option<PathBuf>, String> {
+    blocking(app, |app, _| Ok(default_home_dir(app))).await
 }
 
 /// Volume roots that open and that `list_dir` doesn't refuse, each once at its real path; a thread each, 1.5 s for all, so a stalled drive is left out.
@@ -454,7 +463,7 @@ async fn local_roots(app: AppHandle) -> Result<Vec<PathBuf>, String> {
         }
         // A home that is a disk of its own isn't listed again.
         const HOME: usize = usize::MAX;
-        if let Some(home) = home_folder(app.clone()) {
+        if let Some(home) = default_home_dir(app) {
             let tx = tx.clone();
             std::thread::spawn(move || {
                 let _ = tx.send((HOME, dunce::canonicalize(&home).ok()));
@@ -592,10 +601,10 @@ async fn reveal(app: AppHandle, id: JobId) -> Result<(), String> {
         }
         #[cfg(target_os = "android")]
         {
-            return Err(format!(
+            Err(format!(
                 "Output saved at {}. Open it from Storage or your Android file manager.",
                 path.display()
-            ));
+            ))
         }
         #[cfg(not(target_os = "android"))]
         reveal_path(&path).map_err(|e| format!("could not show {}: {e}", path.display()))
@@ -700,7 +709,7 @@ fn release_asset() -> &'static str {
 fn open_url(app: &AppHandle, url: &str) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
-        return android::open_url(app, url);
+        android::open_url(app, url)
     }
     #[cfg(not(target_os = "android"))]
     {

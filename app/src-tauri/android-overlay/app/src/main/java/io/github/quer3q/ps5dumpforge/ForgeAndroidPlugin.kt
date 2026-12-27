@@ -33,6 +33,8 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         private const val PREFS_NAME = "forge_saf_grants"
         private const val KEY_GRANTS = "grants_json"
         private const val REQ_NOTIFICATIONS = 4102
+        // Reuses detached seekable FDs per content URI to avoid leaking duplicate FDs on re-pick.
+        private val detachedFds = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
         @JvmStatic
         external fun nativeCancelJob(jobId: Long)
@@ -173,16 +175,24 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         var isFd = false
         if (finalPath == null || !File(finalPath).canRead()) {
             // Open a seekable ParcelFileDescriptor so Rust can stream/seek large files without copying into RAM.
-            try {
-                val pfd = activity.contentResolver.openFileDescriptor(uri, "r")
-                if (pfd != null) {
-                    val fd = pfd.detachFd()
-                    finalPath = "/proc/self/fd/$fd"
-                    isFd = true
+            val uriKey = uri.toString()
+            val cachedFd = detachedFds[uriKey]
+            if (cachedFd != null && File("/proc/self/fd/$cachedFd").canRead()) {
+                finalPath = "/proc/self/fd/$cachedFd"
+                isFd = true
+            } else {
+                try {
+                    val pfd = activity.contentResolver.openFileDescriptor(uri, "r")
+                    if (pfd != null) {
+                        val fd = pfd.detachFd()
+                        detachedFds[uriKey] = fd
+                        finalPath = "/proc/self/fd/$fd"
+                        isFd = true
+                    }
+                } catch (e: Exception) {
+                    invoke.reject("Cannot read selected file via SAF: ${e.message}")
+                    return
                 }
-            } catch (e: Exception) {
-                invoke.reject("Cannot read selected file via SAF: ${e.message}")
-                return
             }
         }
         val ret = JSObject()

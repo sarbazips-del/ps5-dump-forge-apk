@@ -142,7 +142,7 @@ if ! "${APKSIGNER}" verify "${ALIGNED_APK}" >/dev/null 2>&1; then
     --ks-pass "env:FORGE_KEYSTORE_PASSWORD" \
     --ks-key-alias "${FORGE_KEY_ALIAS}" \
     --key-pass "env:FORGE_KEY_PASSWORD" \
-    --v1-signing-enabled true \
+    --v1-signing-enabled false \
     --v2-signing-enabled true \
     --v3-signing-enabled true \
     --out "${OUT_APK}" \

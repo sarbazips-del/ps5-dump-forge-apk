@@ -149,13 +149,7 @@ pub(crate) fn notify_job_progress(
     );
 }
 
-pub(crate) fn notify_job_done(
-    app: &AppHandle,
-    job_id: u64,
-    title: &str,
-    ok: bool,
-    detail: &str,
-) {
+pub(crate) fn notify_job_done(app: &AppHandle, job_id: u64, title: &str, ok: bool, detail: &str) {
     let _ = call(
         app,
         "jobFinished",

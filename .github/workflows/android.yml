@@ -70,7 +70,7 @@ jobs:
           rustup target list --installed
 
       - name: Cache Cargo registry and ARM64 build artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index/
@@ -82,7 +82,7 @@ jobs:
             cargo-android-arm64-
 
       - name: Cache Gradle packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.gradle/caches
