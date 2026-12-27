@@ -54,6 +54,15 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
+    // Android Bionic folds pthreads into libc; provide an empty stub archive for unrar_sys's -lpthread.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+        let stub_dir = out.join("android-stubs");
+        std::fs::create_dir_all(&stub_dir).expect("create android-stubs dir");
+        std::fs::write(stub_dir.join("libpthread.a"), b"!<arch>\n")
+            .expect("write libpthread.a stub");
+        println!("cargo:rustc-link-search=native={}", stub_dir.display());
+    }
     tauri_build::try_build(Attributes::new().app_manifest(AppManifest::new().commands(COMMANDS)))
         .expect("tauri build script failed");
 }
