@@ -1559,6 +1559,8 @@ pub fn run() {
             list_dir,
             free_space,
             home_folder,
+            android_pick_file,
+            android_pick_folder,
             bundled_ng_version,
             local_roots,
             reveal,
