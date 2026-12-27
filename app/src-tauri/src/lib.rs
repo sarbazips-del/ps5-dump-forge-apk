@@ -724,7 +724,7 @@ fn open_url(app: &AppHandle, url: &str) -> Result<(), String> {
             host_env(&mut c);
             c
         };
-        run(cmd.arg(url)).map_err(|e| format!("could not open {url}: {e}"))
+        run_cmd(cmd.arg(url)).map_err(|e| format!("could not open {url}: {e}"))
     }
 }
 
@@ -751,11 +751,11 @@ fn reveal_path(path: &Path) -> std::io::Result<()> {
         host_env(&mut c);
         c
     };
-    run(&mut cmd)
+    run_cmd(&mut cmd)
 }
 
 #[cfg(not(target_os = "android"))]
-fn run(cmd: &mut std::process::Command) -> std::io::Result<()> {
+fn run_cmd(cmd: &mut std::process::Command) -> std::io::Result<()> {
     let status = cmd.status()?;
     // Explorer exits non-zero even when it worked.
     if cfg!(not(target_os = "windows")) && !status.success() {
