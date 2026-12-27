@@ -87,6 +87,7 @@ function rateLabel(t: T, stage: string): string {
 /** Only Finder gets its face; the http build shows the path, selected, to copy. */
 const IS_MAC = !web && navigator.userAgent.includes("Mac");
 const REVEAL_ICON: IconName = IS_MAC ? "finder" : web ? "file" : "folder";
+const IS_ANDROID = !web && /Android/i.test(navigator.userAgent);
 function revealLabel(t: T): string {
   if (web) return t.showPath;
   if (IS_MAC) return t.showFinder;
@@ -159,6 +160,8 @@ const JobCard = memo(function JobCard(props: {
   // A running job's Cancel asks once ("Stop job?") for a few seconds; a second click stops it.
   const [confirming, setConfirming] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [exportingOutput, setExportingOutput] = useState(false);
+  const [exportedOutput, setExportedOutput] = useState(false);
   /** http build: shown and selected (no clipboard API over plain HTTP). */
   const [pathShown, setPathShown] = useState(false);
   const pathBox = useRef<HTMLParagraphElement>(null);
@@ -215,6 +218,19 @@ const JobCard = memo(function JobCard(props: {
       setActionError(errorText(e));
     }
   };
+  const exportOutput = async (path: string) => {
+    if (exportingOutput) return;
+    setExportingOutput(true);
+    setActionError(null);
+    try {
+      const saved = await api.exportAndroidOutput(path);
+      if (saved !== null) setExportedOutput(true);
+    } catch (e) {
+      setActionError(errorText(e));
+    } finally {
+      setExportingOutput(false);
+    }
+  };
 
   // An edit's "cancelled; …" says what stays changed.
   const cancelled = isCancelled(job);
@@ -259,6 +275,7 @@ const JobCard = memo(function JobCard(props: {
   const failedHere = !!result && "Err" in result && !cancelled;
   const crumbs = job.stages?.length && (running || failedHere) ? <Crumbs job={job} /> : null;
   const report = result && "Ok" in result ? result.Ok : null;
+  const exportableAndroidFile = IS_ANDROID && !!report && /\\.(pkg|exfat|ffpkg|ffpfs|ffpfsc)$/i.test(report.output);
   const type = jobType(job.request);
   const reads = READS.includes(type);
   // Build's own jobs. Not a `patch_base` one: Workbench's patch tools send it too, and Build would drop the patch.
@@ -319,6 +336,17 @@ const JobCard = memo(function JobCard(props: {
           <button className="small" onClick={reveal}>
             <Icon name={REVEAL_ICON} />
             {revealLabel(t)}
+          </button>
+        )}
+        {exportableAndroidFile && report && (
+          <button
+            className="small"
+            onClick={() => void exportOutput(report.output)}
+            aria-busy={exportingOutput || undefined}
+            aria-disabled={exportingOutput || undefined}
+          >
+            <Icon name="file" />
+            {exportingOutput ? t.exportingOutput : exportedOutput ? t.exportedOutput : t.exportOutput}
           </button>
         )}
         {canRetry && (
