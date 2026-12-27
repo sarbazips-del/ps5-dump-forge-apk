@@ -468,32 +468,47 @@ async fn android_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
     let destination = imports.join(format!("{stamp}-{safe_root}"));
     std::fs::create_dir_all(&destination).map_err(|e| format!("Cannot create private game-folder staging area: {e}"))?;
 
-    let mut pending = vec![(root_uri, destination.clone())];
-    let mut visited = 0usize;
-    while let Some((source_dir, target_dir)) = pending.pop() {
-        let entries = app.android_fs_async().read_dir(&source_dir).await
-            .map_err(|e| format!("Cannot list an Android folder: {e}"))?;
-        for entry in entries {
-            visited += 1;
-            if visited > 250_000 {
-                let _ = std::fs::remove_dir_all(&destination);
-                return Err("The selected game folder contains more than 250,000 entries; refusing an unbounded import".to_string());
-            }
-            let name = android_safe_component(entry.name(), "unnamed");
-            let target = target_dir.join(name);
-            if entry.is_dir() {
-                std::fs::create_dir_all(&target).map_err(|e| format!("Cannot create imported subfolder: {e}"))?;
-                pending.push((entry.uri().clone(), target));
-            } else if entry.is_file() {
-                let expected = entry.file_len();
-                let source = app.android_fs_async().open_file_readable(entry.uri()).await
-                    .map_err(|e| format!("Cannot open an Android game file: {e}"))?;
-                if let Err(e) = android_copy_stream(source, target, expected).await {
-                    let _ = std::fs::remove_dir_all(&destination);
-                    return Err(e);
+    // SAF providers may contain huge directories. Read one page at a time so memory
+    // use stays bounded even when a game folder contains many tens of thousands of files.
+    let import_result: Result<(), String> = async {
+        const PAGE: u64 = 512;
+        let mut pending = vec![(root_uri, destination.clone())];
+        let mut visited = 0usize;
+        while let Some((source_dir, target_dir)) = pending.pop() {
+            let mut offset = 0u64;
+            loop {
+                let entries = app.android_fs_async().read_dir_with_range(&source_dir, offset..offset + PAGE).await
+                    .map_err(|e| format!("Cannot list an Android folder: {e}"))?;
+                let count = entries.len() as u64;
+                for entry in entries {
+                    visited += 1;
+                    if visited > 250_000 {
+                        return Err("The selected game folder contains more than 250,000 entries; refusing an unbounded import".to_string());
+                    }
+                    let name = android_safe_component(entry.name(), "unnamed");
+                    let target = target_dir.join(name);
+                    if entry.is_dir() {
+                        std::fs::create_dir_all(&target).map_err(|e| format!("Cannot create imported subfolder: {e}"))?;
+                        pending.push((entry.uri().clone(), target));
+                    } else if entry.is_file() {
+                        let expected = entry.file_len();
+                        let source = app.android_fs_async().open_file_readable(entry.uri()).await
+                            .map_err(|e| format!("Cannot open an Android game file: {e}"))?;
+                        android_copy_stream(source, target, expected).await?;
+                    }
+                }
+                offset = offset.saturating_add(count);
+                if count < PAGE {
+                    break;
                 }
             }
         }
+        Ok(())
+    }.await;
+
+    if let Err(error) = import_result {
+        let _ = std::fs::remove_dir_all(&destination);
+        return Err(error);
     }
 
     Ok(Some(destination.to_string_lossy().into_owned()))
