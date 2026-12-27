@@ -1241,6 +1241,10 @@ pub fn run() {
     #[cfg(any(windows, target_os = "linux"))]
     file_updater::sweep();
     let builder = tauri::Builder::default();
+    // Android SAF: do not request broad all-files access. User-selected Storage Access
+    // Framework URIs are opened by the native plugin and permissions can be persisted.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_android_fs::builder().build());
     #[cfg(target_os = "macos")]
     let builder = builder.menu(macos_menu).on_menu_event(|app, event| {
         if event.id() == QUIT_MENU_ID && request_quit(app) {
