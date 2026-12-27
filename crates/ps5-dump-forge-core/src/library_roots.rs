@@ -118,7 +118,7 @@ impl Os {
         Some(Os::Mac)
     } else if cfg!(windows) {
         Some(Os::Windows)
-    } else if cfg!(target_os = "linux") {
+    } else if cfg!(any(target_os = "linux", target_os = "android")) {
         Some(Os::Linux)
     } else {
         None

@@ -2,6 +2,16 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import {
+  androidForgetSafUri,
+  androidOpenAppSettings,
+  androidPickFolder,
+  androidRequestNotifications,
+  androidStorageInfo,
+  androidText,
+  isAndroid,
+  type AndroidStorageInfo,
+} from "./android";
 import { api, jobNotifications, pick, runtimePlatform } from "./api";
 import { CardHead } from "./common";
 import { getChoice, type Lang, LANGS, setLang, useMessages } from "./i18n";
@@ -104,6 +114,8 @@ export function Settings(props: { shown: boolean }) {
 
       <OutputCard />
 
+      <AndroidCard shown={props.shown} />
+
       <NotificationGroup shown={props.shown} />
 
       <section className="card settings-group" aria-labelledby="s-advanced">
@@ -165,6 +177,97 @@ export function Settings(props: { shown: boolean }) {
         )}
       </section>
     </div>
+  );
+}
+
+/** Build's default output folder: empty keeps the folder of the game opened. */
+function AndroidCard(props: { shown: boolean }) {
+  const [info, setInfo] = useState<AndroidStorageInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const onAndroid = isAndroid();
+  const refresh = () => {
+    if (!onAndroid) return;
+    void androidStorageInfo().then(setInfo);
+  };
+  useEffect(() => {
+    if (onAndroid && props.shown) refresh();
+  }, [onAndroid, props.shown]);
+  if (!onAndroid) return null;
+  const at = androidText();
+  const addFolder = async () => {
+    setBusy(true);
+    try {
+      await androidPickFolder();
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const forget = async (uri: string) => {
+    setBusy(true);
+    try {
+      await androidForgetSafUri(uri);
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const askNotif = async () => {
+    await androidRequestNotifications();
+    refresh();
+  };
+  return (
+    <section className="card settings-group" aria-labelledby="s-android">
+      <CardHead icon="drive" title={at.storageTitle} id="s-android" />
+      <p className="muted hint">{at.storageHint}</p>
+      {info && (
+        <div className="settings-row">
+          <div className="settings-text">
+            <span className="settings-label">{at.deviceLabel}</span>
+            <span className="muted hint mono">{info.deviceModel} · API {info.apiLevel} · ARM64</span>
+          </div>
+          <div className="settings-buttons">
+            <button type="button" className="small" onClick={() => void androidOpenAppSettings()}>
+              {at.appSettings}
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="settings-row">
+        <div className="settings-text">
+          <span className="settings-label">{at.notifications}</span>
+        </div>
+        <div className="settings-buttons">
+          <button type="button" className="small" onClick={() => void askNotif()}>
+            {info?.notificationsGranted ? at.notificationsOn : at.notificationsAsk}
+          </button>
+        </div>
+      </div>
+      <div className="settings-row">
+        <div className="settings-text">
+          <span className="settings-label">{at.grantedFolders}</span>
+          {(!info || info.safGrants.length === 0) && <span className="muted hint">{at.noGrants}</span>}
+        </div>
+        <div className="settings-buttons">
+          <button type="button" className="small primary" disabled={busy} onClick={() => void addFolder()}>
+            {at.addFolderSaf}
+          </button>
+        </div>
+      </div>
+      {info?.safGrants.map((g) => (
+        <div className="settings-row" key={g.uri}>
+          <div className="settings-text">
+            <span className="settings-label">{g.name}</span>
+            <span className="path settings-path muted">{g.path || g.uri}</span>
+          </div>
+          <div className="settings-buttons">
+            <button type="button" className="link" disabled={busy} onClick={() => void forget(g.uri)}>
+              {at.forget}
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }
 

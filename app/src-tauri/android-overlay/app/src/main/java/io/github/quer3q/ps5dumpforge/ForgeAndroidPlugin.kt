@@ -1,0 +1,472 @@
+package io.github.quer3q.ps5dumpforge
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.storage.StorageManager
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import android.provider.Settings
+import androidx.activity.result.ActivityResult
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import app.tauri.annotation.ActivityCallback
+import app.tauri.annotation.Command
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSArray
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+@TauriPlugin
+class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
+
+    companion object {
+        private const val PREFS_NAME = "forge_saf_grants"
+        private const val KEY_GRANTS = "grants_json"
+        private const val REQ_NOTIFICATIONS = 4102
+
+        @JvmStatic
+        external fun nativeCancelJob(jobId: Long)
+
+        fun cancelFromNotification(jobId: Long) {
+            try {
+                nativeCancelJob(jobId)
+            } catch (_: UnsatisfiedLinkError) {
+                // Native library not yet loaded.
+            }
+        }
+    }
+
+    @Command
+    fun getStorageInfo(invoke: Invoke) {
+        val ret = JSObject()
+        val extDirs = JSArray()
+        val filesDirs = activity.getExternalFilesDirs(null)
+        var primaryExternalFiles = ""
+        for ((idx, d) in filesDirs.withIndex()) {
+            if (d != null) {
+                if (!d.exists()) d.mkdirs()
+                extDirs.put(d.absolutePath)
+                if (idx == 0) primaryExternalFiles = d.absolutePath
+            }
+        }
+        ret.put("internalPath", activity.filesDir.absolutePath)
+        ret.put("primaryExternalFiles", primaryExternalFiles)
+        ret.put("externalFilesDirs", extDirs)
+        ret.put("primaryStorage", Environment.getExternalStorageDirectory().absolutePath)
+        ret.put("removableVolumes", removableVolumePaths())
+        ret.put("safGrants", loadGrantsJs())
+        ret.put("notificationsGranted", hasNotificationPermission())
+        ret.put("apiLevel", Build.VERSION.SDK_INT)
+        ret.put("deviceModel", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun pickFolder(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+            )
+        }
+        try {
+            startActivityForResult(invoke, intent, "onFolderPicked")
+        } catch (e: Exception) {
+            invoke.reject("Could not open Android folder picker: ${e.message}")
+        }
+    }
+
+    @ActivityCallback
+    private fun onFolderPicked(invoke: Invoke, result: ActivityResult) {
+        if (result.resultCode != Activity.RESULT_OK) {
+            val ret = JSObject()
+            ret.put("cancelled", true)
+            invoke.resolve(ret)
+            return
+        }
+        val uri = result.data?.data
+        if (uri == null) {
+            invoke.reject("No folder selected")
+            return
+        }
+        val modeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        var persisted = false
+        try {
+            activity.contentResolver.takePersistableUriPermission(uri, modeFlags)
+            persisted = true
+        } catch (_: SecurityException) {
+            try {
+                activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                persisted = true
+            } catch (_: SecurityException) {
+                persisted = false
+            }
+        }
+        val resolvedPath = resolveTreeUriPath(uri)
+        val displayName = uriDisplayName(uri) ?: resolvedPath?.substringAfterLast('/') ?: uri.toString()
+        saveGrant(uri.toString(), displayName, resolvedPath)
+
+        val ret = JSObject()
+        ret.put("cancelled", false)
+        ret.put("uri", uri.toString())
+        ret.put("name", displayName)
+        ret.put("path", resolvedPath ?: "")
+        ret.put("persisted", persisted)
+        ret.put("directAccess", resolvedPath != null && File(resolvedPath).canRead())
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun pickFile(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        try {
+            startActivityForResult(invoke, intent, "onFilePicked")
+        } catch (e: Exception) {
+            invoke.reject("Could not open Android file picker: ${e.message}")
+        }
+    }
+
+    @ActivityCallback
+    private fun onFilePicked(invoke: Invoke, result: ActivityResult) {
+        if (result.resultCode != Activity.RESULT_OK) {
+            val ret = JSObject()
+            ret.put("cancelled", true)
+            invoke.resolve(ret)
+            return
+        }
+        val uri = result.data?.data
+        if (uri == null) {
+            invoke.reject("No file selected")
+            return
+        }
+        try {
+            activity.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: SecurityException) {
+            // Provider did not grant persistable permission; temporary grant still applies.
+        }
+        val resolvedPath = resolveDocumentUriPath(uri)
+        val displayName = queryDisplayName(uri) ?: resolvedPath?.substringAfterLast('/') ?: "file"
+        val size = queryFileSize(uri)
+        var finalPath = resolvedPath
+        var isFd = false
+        if (finalPath == null || !File(finalPath).canRead()) {
+            // Open a seekable ParcelFileDescriptor so Rust can stream/seek large files without copying into RAM.
+            try {
+                val pfd = activity.contentResolver.openFileDescriptor(uri, "r")
+                if (pfd != null) {
+                    val fd = pfd.detachFd()
+                    finalPath = "/proc/self/fd/$fd"
+                    isFd = true
+                }
+            } catch (e: Exception) {
+                invoke.reject("Cannot read selected file via SAF: ${e.message}")
+                return
+            }
+        }
+        val ret = JSObject()
+        ret.put("cancelled", false)
+        ret.put("uri", uri.toString())
+        ret.put("name", displayName)
+        ret.put("path", finalPath ?: "")
+        ret.put("size", size)
+        ret.put("isFd", isFd)
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun forgetSafUri(invoke: Invoke) {
+        val uriStr = invoke.getString("uri") ?: ""
+        if (uriStr.isNotEmpty()) {
+            try {
+                val uri = Uri.parse(uriStr)
+                activity.contentResolver.releasePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            removeGrant(uriStr)
+        }
+        val ret = JSObject()
+        ret.put("ok", true)
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun openAppSettings(invoke: Invoke) {
+        try {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", activity.packageName, null)
+            )
+            activity.startActivity(intent)
+            invoke.resolve(JSObject().put("ok", true))
+        } catch (e: Exception) {
+            invoke.reject("Could not open app settings: ${e.message}")
+        }
+    }
+
+    @Command
+    fun requestNotifications(invoke: Invoke) {
+        if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission()) {
+            ActivityCompat.requestPermissions(
+                activity,
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                REQ_NOTIFICATIONS
+            )
+        }
+        invoke.resolve(JSObject().put("granted", hasNotificationPermission()))
+    }
+
+    @Command
+    fun openUrl(invoke: Invoke) {
+        val url = invoke.getString("url") ?: ""
+        if (!url.startsWith("https://") && !url.startsWith("http://")) {
+            invoke.reject("Only http/https URLs are permitted")
+            return
+        }
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activity.startActivity(intent)
+            invoke.resolve(JSObject().put("ok", true))
+        } catch (e: Exception) {
+            invoke.reject("Could not open URL: ${e.message}")
+        }
+    }
+
+    @Command
+    fun jobStarted(invoke: Invoke) {
+        val jobId = invoke.getLong("jobId") ?: 0L
+        val title = invoke.getString("title") ?: "PS5 Dump Forge"
+        ForgeJobService.start(activity, jobId, title)
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    @Command
+    fun jobProgress(invoke: Invoke) {
+        val jobId = invoke.getLong("jobId") ?: 0L
+        val title = invoke.getString("title") ?: "PS5 Dump Forge"
+        val stage = invoke.getString("stage") ?: ""
+        val done = invoke.getLong("done") ?: 0L
+        val total = invoke.getLong("total") ?: 0L
+        ForgeJobService.update(activity, jobId, title, stage, done, total)
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    @Command
+    fun jobFinished(invoke: Invoke) {
+        val jobId = invoke.getLong("jobId") ?: 0L
+        val title = invoke.getString("title") ?: "PS5 Dump Forge"
+        val ok = invoke.getBoolean("ok") ?: false
+        val detail = invoke.getString("detail") ?: ""
+        ForgeJobService.finish(activity, jobId, title, ok, detail)
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= 33) {
+            ContextCompat.checkSelfPermission(
+                activity,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun removableVolumePaths(): JSArray {
+        val arr = JSArray()
+        val seen = HashSet<String>()
+        val sm = activity.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+        if (sm != null) {
+            for (vol in sm.storageVolumes) {
+                if (vol.isRemovable) {
+                    val dirPath = if (Build.VERSION.SDK_INT >= 30) {
+                        vol.directory?.absolutePath
+                    } else {
+                        val uuid = vol.uuid
+                        if (!uuid.isNullOrEmpty()) "/storage/$uuid" else null
+                    }
+                    if (!dirPath.isNullOrEmpty() && seen.add(dirPath) && File(dirPath).exists()) {
+                        arr.put(dirPath)
+                    }
+                }
+            }
+        }
+        val storageDir = File("/storage")
+        storageDir.listFiles()?.forEach { child ->
+            if (child.isDirectory && child.name != "emulated" && child.name != "self") {
+                if (seen.add(child.absolutePath)) {
+                    arr.put(child.absolutePath)
+                }
+            }
+        }
+        return arr
+    }
+
+    private fun resolveTreeUriPath(uri: Uri): String? {
+        return try {
+            val docId = DocumentsContract.getTreeDocumentId(uri)
+            resolveDocId(uri.authority, docId)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun resolveDocumentUriPath(uri: Uri): String? {
+        return try {
+            if (DocumentsContract.isDocumentUri(activity, uri)) {
+                val docId = DocumentsContract.getDocumentId(uri)
+                resolveDocId(uri.authority, docId)
+            } else if ("file" == uri.scheme) {
+                uri.path
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun resolveDocId(authority: String?, docId: String): String? {
+        if (authority == "com.android.externalstorage.documents") {
+            val parts = docId.split(":", limit = 2)
+            val vol = parts[0]
+            val rel = if (parts.size > 1) parts[1] else ""
+            val base = if (vol.equals("primary", ignoreCase = true)) {
+                Environment.getExternalStorageDirectory().absolutePath
+            } else {
+                findVolumePath(vol) ?: "/storage/$vol"
+            }
+            return if (rel.isEmpty()) base else "$base/$rel"
+        }
+        if (authority == "com.android.providers.downloads.documents" && docId.startsWith("raw:")) {
+            return docId.removePrefix("raw:")
+        }
+        return null
+    }
+
+    private fun findVolumePath(uuid: String): String? {
+        val sm = activity.getSystemService(Context.STORAGE_SERVICE) as? StorageManager ?: return null
+        if (Build.VERSION.SDK_INT >= 30) {
+            for (vol in sm.storageVolumes) {
+                if (vol.uuid != null && vol.uuid.equals(uuid, ignoreCase = true)) {
+                    return vol.directory?.absolutePath
+                }
+            }
+        }
+        val candidate = File("/storage/$uuid")
+        return if (candidate.exists()) candidate.absolutePath else null
+    }
+
+    private fun uriDisplayName(uri: Uri): String? {
+        return try {
+            val docId = DocumentsContract.getTreeDocumentId(uri)
+            val parts = docId.split(":", limit = 2)
+            val rel = if (parts.size > 1) parts[1].trimEnd('/') else ""
+            if (rel.isNotEmpty()) rel.substringAfterLast('/') else parts[0]
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return try {
+            activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun queryFileSize(uri: Uri): Long {
+        return try {
+            activity.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+            } ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    private fun prefs() = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun loadGrantsJson(): JSONArray {
+        val raw = prefs().getString(KEY_GRANTS, "[]") ?: "[]"
+        return try {
+            JSONArray(raw)
+        } catch (_: Exception) {
+            JSONArray()
+        }
+    }
+
+    private fun loadGrantsJs(): JSArray {
+        val arr = JSArray()
+        val stored = loadGrantsJson()
+        val activeUris = activity.contentResolver.persistedUriPermissions.map { it.uri.toString() }.toSet()
+        for (i in 0 until stored.length()) {
+            val obj = stored.optJSONObject(i) ?: continue
+            val uri = obj.optString("uri")
+            if (uri.isEmpty()) continue
+            val js = JSObject()
+            js.put("uri", uri)
+            js.put("name", obj.optString("name", uri))
+            js.put("path", obj.optString("path", ""))
+            js.put("persisted", activeUris.contains(uri))
+            arr.put(js)
+        }
+        return arr
+    }
+
+    private fun saveGrant(uri: String, name: String, path: String?) {
+        val current = loadGrantsJson()
+        val next = JSONArray()
+        for (i in 0 until current.length()) {
+            val obj = current.optJSONObject(i) ?: continue
+            if (obj.optString("uri") != uri) next.put(obj)
+        }
+        next.put(
+            JSONObject().apply {
+                put("uri", uri)
+                put("name", name)
+                put("path", path ?: "")
+            }
+        )
+        prefs().edit().putString(KEY_GRANTS, next.toString()).apply()
+    }
+
+    private fun removeGrant(uri: String) {
+        val current = loadGrantsJson()
+        val next = JSONArray()
+        for (i in 0 until current.length()) {
+            val obj = current.optJSONObject(i) ?: continue
+            if (obj.optString("uri") != uri) next.put(obj)
+        }
+        prefs().edit().putString(KEY_GRANTS, next.toString()).apply()
+    }
+}

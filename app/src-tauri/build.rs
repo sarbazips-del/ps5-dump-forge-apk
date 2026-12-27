@@ -45,6 +45,12 @@ const COMMANDS: &[&str] = &[
     "connect_payload_send",
     "connect_speed_test",
     "connect_speed_test_cancel",
+    "android_storage_info",
+    "android_pick_folder",
+    "android_pick_file",
+    "android_forget_saf_uri",
+    "android_open_app_settings",
+    "android_request_notifications",
 ];
 
 fn main() {

@@ -210,6 +210,7 @@ pub fn device_name() -> String {
             let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
             if let Ok(name) = std::str::from_utf8(&bytes[..end])
                 && !name.trim().is_empty()
+                && !(cfg!(target_os = "android") && name.trim().eq_ignore_ascii_case("localhost"))
             {
                 return name.chars().take(32).collect();
             }
@@ -222,6 +223,8 @@ pub fn device_name() -> String {
         .unwrap_or_else(|| {
             if cfg!(target_env = "ps5") {
                 "PS5"
+            } else if cfg!(target_os = "android") {
+                "Android"
             } else {
                 "PC"
             }

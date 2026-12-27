@@ -1,0 +1,8 @@
+{
+  "identifier": "io.github.quer3q.ps5dumpforge",
+  "bundle": {
+    "android": {
+      "minSdkVersion": 26
+    }
+  }
+}
