@@ -681,6 +681,7 @@ export const api = {
   freeSpace: (path: string) => invoke<number | null>("free_space", { path }),
   /** The app: the home folder; null in the http build. */
   homeFolder: () => (web ? Promise.resolve(null) : invoke<string | null>("home_folder")),
+  exportAndroidOutput: (source: string) => invoke<string | null>("android_export_output", { source }),
   bundledNgVersion: () => invoke<string | null>("bundled_ng_version"),
   staleParts: (dirs: string[]) => invoke<string[]>("stale_parts", { dirs }),
   /** The http build does nothing here (the row shows the path). */
