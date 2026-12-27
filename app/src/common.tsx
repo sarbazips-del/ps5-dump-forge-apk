@@ -7,6 +7,8 @@ import {
   APP_NAME,
   ARCHIVE_PASSWORD_REQUIRED,
   pick,
+  pickAndroidFile,
+  pickAndroidFolder,
   prettyBytes,
   runtimePlatform,
   serverAddress,
@@ -459,6 +461,50 @@ let sourcePicked = false;
 /** The picked path whose game card still waits for focus: the picker's opener may be gone by then. */
 let titleWanted: string | null = null;
 
+/** Android separates document selection and directory selection into two SAF system intents. */
+function chooseAndroidSource(): Promise<"file" | "folder" | null> {
+  const t = msg().common;
+  return new Promise((resolve) => {
+    let selected = false;
+    openOverlay(
+      (close) => (
+        <Modal close={close} className="modal" labelledBy="android-source-title">
+          <div className="modal-head">
+            <h2 id="android-source-title">{t.pickAny}</h2>
+          </div>
+          <p>{t.accepted}</p>
+          <div className="row center">
+            <button
+              className="primary"
+              autoFocus
+              onClick={() => {
+                selected = true;
+                resolve("file");
+                close();
+              }}
+            >
+              {t.pickButton}
+            </button>
+            <button
+              className="small"
+              onClick={() => {
+                selected = true;
+                resolve("folder");
+                close();
+              }}
+            >
+              {t.folder}
+            </button>
+          </div>
+        </Modal>
+      ),
+      () => {
+        if (!selected) resolve(null);
+      },
+    );
+  });
+}
+
 /** A file click picks an image or archive (`isImage`), "Choose this folder" the folder shown; `focusCard`: its game card takes focus. */
 export async function pickSource(onPick: (path: string, isImage: boolean) => void, focusCard = true): Promise<void> {
   const t = msg().common;
@@ -467,16 +513,20 @@ export async function pickSource(onPick: (path: string, isImage: boolean) => voi
   const start = sourcePicked ? undefined : getPrefs().lastSourceDir || undefined;
   sourcePicked = true;
   // A saved NAS or peer is a tab: no .pkg or archive there, core reads those from a local path only.
-  const p = await pick({
-    directory: false,
-    folderToo: true,
-    title: t.pickAny,
-    extensions: [...IMAGE_EXTENSIONS, ...ARCHIVE_EXTENSIONS],
-    nas: true,
-    nasExtensions: NAS_IMAGES,
-    devices: true,
-    start,
-  });
+  const p = /Android/i.test(navigator.userAgent)
+    ? await chooseAndroidSource().then((kind) =>
+        kind === "file" ? pickAndroidFile() : kind === "folder" ? pickAndroidFolder() : null,
+      )
+    : await pick({
+        directory: false,
+        folderToo: true,
+        title: t.pickAny,
+        extensions: [...IMAGE_EXTENSIONS, ...ARCHIVE_EXTENSIONS],
+        nas: true,
+        nasExtensions: NAS_IMAGES,
+        devices: true,
+        start,
+      });
   // ponytail: a folder named like an image (`game.exfat/`) reads as an image here; core's
   // inspect then says what it is.
   if (p !== null) {
