@@ -417,6 +417,7 @@ export const pickFiles = (o: PickOptions): Promise<string[] | null> => transport
 /** Android SAF pickers stage selected content URIs into app-private seekable files/folders. */
 export const pickAndroidFile = (): Promise<string | null> => invoke<string | null>("android_pick_file");
 export const pickAndroidFolder = (): Promise<string | null> => invoke<string | null>("android_pick_folder");
+export const exportAndroidOutput = (source: string): Promise<string | null> => invoke<string | null>("android_export_output", { source });
 
 export const useOffline = transport.useOffline;
 
