@@ -32,6 +32,12 @@ ps5-dump-forge-updater.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
 
+
+# Android Storage Access Framework (SAF): document/file pickers, persisted URI grants and
+# seekable file descriptors. Kept Android-only so desktop dependencies remain unchanged.
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-android-fs = { version = "=31.0.1" }
+
 # The WebView2 runtime check before any window (main.rs); already in tauri's tree on Windows.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"
