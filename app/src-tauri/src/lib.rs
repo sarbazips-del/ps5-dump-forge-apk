@@ -1523,7 +1523,10 @@ pub fn run() {
                         .ok()
                         .and_then(|p| p.parse().ok())
                         .unwrap_or(connect::PORT);
-                    diag::info("setup", &format!("Starting Connect in {} on port {port}", dir.display()));
+                    diag::info(
+                        "setup",
+                        &format!("Starting Connect in {} on port {port}", dir.display()),
+                    );
                     match Connect::start(&dir, port) {
                         Ok(c) => {
                             diag::info("setup", "Connect started OK");

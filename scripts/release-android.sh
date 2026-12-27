@@ -237,14 +237,13 @@ if [[ -n "${MAIN_KT}" ]]; then
 fi
 
 echo "--- Original Logo & Notification Icons inside APK ---"
-ICON_LIST=$(unzip -Z1 "${OUT_APK}" | grep -E '^res/.*(ic_launcher|ic_stat_forge)' | sort || true)
-echo "${ICON_LIST}"
-ICON_COUNT=$(echo "${ICON_LIST}" | grep -c 'ic_' || true)
-if [[ "${ICON_COUNT}" -lt 5 ]]; then
-  echo "::warning::Few named icon entries (${ICON_COUNT}); checking aapt2 badging application-icon entries"
-fi
 BADGING_ICONS=$("${AAPT2}" dump badging "${OUT_APK}" | grep -E '^application-icon-|^application: ' | tr '\n' ' ' || true)
-echo "::notice title=APK Icons Verified::count=${ICON_COUNT} ${BADGING_ICONS}"
+echo "${BADGING_ICONS}"
+if ! echo "${BADGING_ICONS}" | grep -q "application-icon-"; then
+  echo "::error::APK is missing application-icon-* entries!"
+  exit 1
+fi
+echo "::notice title=APK Icons Verified::${BADGING_ICONS}"
 
 echo "--- aapt2 badging ---"
 BADGING=$("${AAPT2}" dump badging "${OUT_APK}")

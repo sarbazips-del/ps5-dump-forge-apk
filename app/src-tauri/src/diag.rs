@@ -85,12 +85,7 @@ fn write_full(file_name: &str, content: &str) {
     for dir in log_dirs() {
         let _ = fs::create_dir_all(&dir);
         let path = dir.join(file_name);
-        if let Ok(mut f) = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(&path)
-        {
+        if let Ok(mut f) = fs::File::create(&path) {
             let _ = f.write_all(content.as_bytes());
             let _ = f.flush();
         }
@@ -124,6 +119,7 @@ pub fn warn(section: &str, message: &str, detail: &str) {
     log(section, "WARN", message, detail);
 }
 
+#[cfg(target_os = "android")]
 pub fn error(section: &str, message: &str, detail: &str) {
     log(section, "ERROR", message, detail);
 }
