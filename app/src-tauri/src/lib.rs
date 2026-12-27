@@ -505,31 +505,92 @@ async fn android_pick_folder(_app: AppHandle) -> Result<Option<String>, String> 
     Err("The Android SAF folder picker is available only in the Android application".to_string())
 }
 
+#[cfg(target_os = "android")]
 #[tauri::command]
-fn home_folder() -> Option<PathBuf> {
-    std::env::home_dir().map(|h| dunce::simplified(&h).to_path_buf())
+async fn android_export_output(app: AppHandle, source: PathBuf) -> Result<Option<String>, String> {
+    use tauri_plugin_android_fs::AndroidFsExt;
+
+    let metadata = std::fs::metadata(&source)
+        .map_err(|e| format!("Cannot inspect the output file: {e}"))?;
+    if !metadata.is_file() {
+        return Err("Android Export currently accepts single output files. Folder export is not supported by this action.".to_string());
+    }
+    let expected_len = metadata.len();
+    let file_name = source.file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("PS5-Dump-Forge-output.bin")
+        .to_string();
+
+    // SAF's Create Document flow lets the user choose Downloads, an SD card or a USB
+    // storage provider. The provider may return a pipe; copy is sequential and bounded.
+    let uri = app.android_fs_async().picker()
+        .save_file(None, &file_name, None, false).await
+        .map_err(|e| format!("Android save dialog failed: {e}"))?;
+    let Some(uri) = uri else { return Ok(None) };
+
+    let destination = app.android_fs_async().open_file_writable(&uri).await
+        .map_err(|e| format!("Cannot open the selected Android destination: {e}"))?;
+
+    let source_for_worker = source.clone();
+    let copied = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<u64> {
+        let mut input = std::fs::File::open(&source_for_worker)?;
+        let mut output = destination;
+        let copied = std::io::copy(&mut input, &mut output)?;
+        output.flush()?;
+        Ok(copied)
+    }).await.map_err(|e| format!("Android export worker failed: {e}"))?
+        .map_err(|e| format!("Could not stream the output to Android storage: {e}"))?;
+
+    if copied != expected_len {
+        let _ = app.android_fs_async().remove_file(&uri).await;
+        return Err(format!("Android provider received an incomplete output: expected {expected_len} bytes, wrote {copied} bytes"));
+    }
+
+    Ok(Some(file_name))
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+async fn android_export_output(_app: AppHandle, _source: PathBuf) -> Result<Option<String>, String> {
+    Err("Android Export is available only in the Android application".to_string())
+}
+
+#[tauri::command]
+fn home_folder(app: AppHandle) -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    {
+        let path = app.path().app_data_dir().ok()?;
+        let _ = std::fs::create_dir_all(&path);
+        Some(dunce::simplified(&path).to_path_buf())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        std::env::home_dir().map(|h| dunce::simplified(&h).to_path_buf())
+    }
 }
 
 /// Volume roots that open and that `list_dir` doesn't refuse, each once at its real path; a thread each, 1.5 s for all, so a stalled drive is left out.
 // ponytail: a root still stalled at the deadline leaves its thread running.
 #[tauri::command]
 async fn local_roots(app: AppHandle) -> Result<Vec<PathBuf>, String> {
-    blocking(app, |_, _| {
-        let mut candidates: Vec<PathBuf> = if cfg!(windows) {
-            ('A'..='Z')
-                .map(|d| PathBuf::from(format!("{d}:\\")))
-                .collect()
+    blocking(app, |app, _| {
+        // Android's user-visible root is the app-private data folder returned by
+        // home_folder(). Never enumerate "/" or Linux mount tables on Android.
+        let mut candidates: Vec<PathBuf> = if cfg!(target_os = "android") {
+            Vec::new()
+        } else if cfg!(windows) {
+            ('A'..='Z').map(|d| PathBuf::from(format!("{d}:\\\\}"))).collect()
         } else {
-            ["/Volumes", "/media", "/run/media", "/mnt"]
-                .map(PathBuf::from)
-                .into()
+            ["/Volumes", "/media", "/run/media", "/mnt"].map(PathBuf::from).into()
         };
         // Linux: every mounted disk is a root too (issue #52), a folder reached twice through a link listed once; read lossily.
         #[cfg(target_os = "linux")]
         if let Ok(info) = std::fs::read("/proc/self/mountinfo") {
             candidates.extend(disk_mounts(&String::from_utf8_lossy(&info)));
         }
-        if !cfg!(windows) {
+        if !cfg!(windows) && !cfg!(target_os = "android") {
             candidates.push(PathBuf::from("/"));
         }
         let (tx, rx) = std::sync::mpsc::channel();
@@ -550,7 +611,7 @@ async fn local_roots(app: AppHandle) -> Result<Vec<PathBuf>, String> {
         }
         // A home that is a disk of its own isn't listed again.
         const HOME: usize = usize::MAX;
-        if let Some(home) = home_folder() {
+        if let Some(home) = home_folder(app.clone()) {
             let tx = tx.clone();
             std::thread::spawn(move || {
                 let _ = tx.send((HOME, dunce::canonicalize(&home).ok()));
