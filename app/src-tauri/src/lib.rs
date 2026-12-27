@@ -686,7 +686,7 @@ async fn local_roots(app: AppHandle) -> Result<Vec<PathBuf>, String> {
         }
         // A home that is a disk of its own isn't listed again.
         const HOME: usize = usize::MAX;
-        if let Some(home) = home_folder(app.clone()) {
+        if let Some(home) = home_folder((*app).clone()) {
             let tx = tx.clone();
             std::thread::spawn(move || {
                 let _ = tx.send((HOME, dunce::canonicalize(&home).ok()));
