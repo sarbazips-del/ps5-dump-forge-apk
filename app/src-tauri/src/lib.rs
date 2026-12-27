@@ -344,7 +344,7 @@ fn android_imports_dir(app: &AppHandle) -> Result<PathBuf, String> {
 
 #[cfg(target_os = "android")]
 fn android_safe_component(name: &str, fallback: &str) -> String {
-    let name = name.rsplit(['/', '\\\\']).next().unwrap_or(name);
+    let name = name.rsplit(|c: char| c == '/' || c == '\\\\').next().unwrap_or(name);
     let cleaned: String = name.chars()
         .filter(|c| !c.is_control() && *c != '/' && *c != '\\\\' && *c != '\\0')
         .collect();
