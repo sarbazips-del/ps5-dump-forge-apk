@@ -29,6 +29,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       ANDROID_NDK_VERSION: "28.2.13676358"
+      CARGO_BUILD_JOBS: "4"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -40,6 +41,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Configure Gradle cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -55,10 +59,10 @@ jobs:
 
       - name: Install Android SDK and NDK
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}"
+          sdkmanager --install "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;${ANDROID_NDK_VERSION}"
           echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" >> "$GITHUB_ENV"
           echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
-          echo "$ANDROID_SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
+          echo "$ANDROID_SDK_ROOT/build-tools/37.0.0" >> "$GITHUB_PATH"
 
       - name: Install pinned Rust toolchain and ARM64 Android target
         run: |
@@ -66,6 +70,17 @@ jobs:
           rustup target add aarch64-linux-android
           rustc --version
           rustup target list --installed
+
+      - name: Configure Rust dependency and target cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            app/src-tauri -> target
+          cache-all-crates: "true"
+
+      - name: Prepare Android API 34 native toolchain
+        run: bash scripts/android/prepare-android-toolchain.sh
 
       - name: Check project versions
         run: scripts/check-versions.sh
@@ -203,6 +218,11 @@ jobs:
           printf '%s\n' "$badging" | grep -F "package: name='io.github.quer3q.ps5-dump-forge'"
           debuggable="$(apkanalyzer manifest debuggable "$output")"
           test "$debuggable" = "false" || { echo "::error::APK is debuggable"; exit 1; }
+          min_sdk="$(apkanalyzer manifest min-sdk "$output")"
+          target_sdk="$(apkanalyzer manifest target-sdk "$output")"
+          test "$min_sdk" = "34" || { echo "::error::Expected minSdk 34; found $min_sdk"; exit 1; }
+          test "$target_sdk" = "37" || { echo "::error::Expected targetSdk 37; found $target_sdk"; exit 1; }
+          zipalign -c -P 16 4 "$output"
 
           echo "apk=$output" >> "$GITHUB_OUTPUT"
           echo "size=$(stat -c '%s' "$output")" >> "$GITHUB_OUTPUT"
