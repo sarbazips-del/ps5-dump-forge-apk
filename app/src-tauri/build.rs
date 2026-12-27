@@ -48,6 +48,26 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
+    // Android Bionic exposes pthread APIs from libc and does not ship libpthread.so.
+    // unrar_sys 0.5.8 nevertheless emits -lpthread unconditionally. Supply an empty
+    // archive in this package's build output so the linker can satisfy that legacy
+    // library name; the actual pthread symbols resolve from Bionic libc.
+    #[cfg(target_os = "android")]
+    {
+        use std::{env, fs, path::PathBuf};
+
+        let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is set by Cargo"));
+        let pthread_stub = out_dir.join("libpthread.a");
+        fs::write(&pthread_stub, b"!<arch>\\n").expect("write Android pthread compatibility archive");
+        println!("cargo:rustc-link-search=native={}", out_dir.display());
+
+        // unrar_sys bundles C++ objects and deliberately does not choose a C++ runtime.
+        println!("cargo:rustc-link-lib=static=c++_static");
+        // Request 16 KB ELF PT_LOAD alignment for Android 15+ devices.
+        println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
+        println!("cargo:rerun-if-env-changed=ANDROID_NDK_HOME");
+    }
+
     tauri_build::try_build(Attributes::new().app_manifest(AppManifest::new().commands(COMMANDS)))
         .expect("tauri build script failed");
 }
