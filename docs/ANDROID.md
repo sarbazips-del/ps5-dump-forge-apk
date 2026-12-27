@@ -75,19 +75,26 @@ This is scoped to the Android ARM64 target. It does not change Windows, macOS, L
 
 ## Android storage and SAF
 
-The Android-only dependency `tauri-plugin-android-fs = 31.0.1` is registered only for Android. It provides the native Storage Access Framework (SAF) primitives: file and directory pickers, persisted URI grants, file metadata, read/write file descriptors and directory operations. The plugin's default configuration does not request broad all-files storage permission.
+The Android-only dependency `tauri-plugin-android-fs = 31.0.1` is registered only for Android. It uses Android's Storage Access Framework (SAF) for native file and directory selection and for writing results through the system save dialog. The app does not request broad `MANAGE_EXTERNAL_STORAGE` / all-files access.
 
-**Important integration boundary:** plugin registration is the native prerequisite, not proof that every desktop `PathBuf` operation has been converted to SAF. The current engine and desktop file browser operate on filesystem paths. Android integration must keep the SAF URI and its granted descriptor alive for the full operation, reject providers that expose a non-seekable pipe for random-access game images, and use bounded streaming when staging or exporting. Do not convert a `content://` URI into a fake filesystem path and do not read a large game image into a `Vec<u8>`.
+### Implemented in this branch
 
-The following are explicit acceptance requirements before calling the Android port feature-complete:
+- Build's source picker offers **Select file** or **Select folder** and opens the native Android document picker.
+- A selected file is streamed into the app's private `app_cache_dir/forge-imports` as a regular seekable file. A selected game folder is recursively staged there, retaining its relative folder structure.
+- Copies use `std::io::copy` on a blocking worker; the whole source is never loaded into a `Vec<u8>`. File length is checked when the provider supplies it. Partial imports are removed when a file copy fails.
+- Before a new import, inactive staging entries are pruned. An entry used by a currently running job is left alone.
+- Android's local root in the app file browser is limited to the app's private data directory; it does not enumerate `/`, `/proc` or Linux mount points.
+- Completed single-file outputs (PKG and PS5 image formats) offer **Export to Android storage**, which opens the system Save dialog. Completed folder outputs (including folder conversions, extracts, transfers and DLC output folders) offer a directory destination picker and are copied recursively.
+- Export uses bounded streaming. Symbolic links and special filesystem nodes are not followed. The folder exporter caps traversal at 250,000 entries. Single-file export removes the incomplete provider file when the copied length does not match.
 
-- Select PKG / EXFAT / FFPKG / FFPFS / FFPFSC / archive files through SAF, including USB OTG and SD-card providers.
-- Persist and restore URI permissions; handle revoked permissions without crashing.
-- Preserve seekable random-access reads for PS5 game images. Providers returning pipes or sockets must be rejected with a clear, actionable message unless a streaming adapter is implemented for that operation.
-- Write outputs through a user-selected SAF destination, with safe create-new / overwrite confirmation and cleanup of partial outputs.
-- Keep conversion, inspect, verify, archive, ZSTD / LZ4 and Workbench operations off the UI thread, bounded in RAM, cancellable, and recoverable after activity recreation.
-- Verify real 50–150 GB input files on physical ARM64 hardware and measure read/write throughput and free-space requirements.
-- Exercise Connect / FLINK / NAS and PS5 payload transfers on a real network.
+### Important limitations
+
+The current conversion engine and its commands still accept normal filesystem paths, not `content://` URIs. Therefore the source selected through SAF is **staged as a second copy** in the app's private cache before inspection or conversion. The free internal storage needed can be close to the full input size, in addition to the eventual output size. Streaming bounds RAM use; it does not eliminate this extra disk-space requirement. Cloud/document providers can also take time to download a remote file before exposing its stream.
+
+The selected SAF permission is used while staging; the app does not yet retain a persisted source URI as a long-term bookmark. If Android clears the app cache or the staging file is removed, select the source again. The custom Files explorer, delete/move operations, and default output-directory picker are still path-based and currently see only the app-private root on Android; they are not yet a full SAF browser for Downloads, SD cards and USB volumes. Export is the supported route to place completed results in a user-selected public location.
+
+A folder export can leave partial files in the chosen destination if the provider refuses a later write or the operation is interrupted; inspect/remove that partial folder before retrying. A cloud or removable-storage provider may be slower than local storage. Real-device tests are still required for USB OTG, SD cards, very large files, revoked permissions and activity/process recreation.
+
 
 ## Signing and updates
 
