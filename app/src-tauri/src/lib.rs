@@ -331,6 +331,177 @@ fn bundled_ng_version() -> &'static str {
     ps5_dump_forge_lz4::runtime::NG_VERSION
 }
 
+
+/// Android SAF imports are staged into app-private storage because the converter's
+/// current path-based engine requires seekable files. Copies are streamed with a
+/// bounded std::io buffer; the source is never loaded into RAM as a whole.
+#[cfg(target_os = "android")]
+fn android_imports_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let path = app.path().app_cache_dir().map_err(|e| format!("Android cache directory unavailable: {e}"))?.join("forge-imports");
+    std::fs::create_dir_all(&path).map_err(|e| format!("Cannot create private import directory: {e}"))?;
+    Ok(path)
+}
+
+#[cfg(target_os = "android")]
+fn android_safe_component(name: &str, fallback: &str) -> String {
+    let name = name.rsplit(['/', '\\\\']).next().unwrap_or(name);
+    let cleaned: String = name.chars()
+        .filter(|c| !c.is_control() && *c != '/' && *c != '\\\\' && *c != '\\0')
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        fallback.to_string()
+    } else {
+        cleaned
+    }
+}
+
+#[cfg(target_os = "android")]
+fn android_prune_idle_imports(app: &AppHandle, imports_dir: &Path) {
+    let jobs = app.try_state::<AppState>().and_then(|state| state.jobs.get().cloned());
+    let Ok(entries) = std::fs::read_dir(imports_dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if jobs.as_ref().is_some_and(|jobs| jobs.uses(&path)) {
+            continue;
+        }
+        if path.is_dir() {
+            let _ = std::fs::remove_dir_all(&path);
+        } else {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+async fn android_copy_stream(
+    source: std::fs::File,
+    destination: PathBuf,
+    expected_len: Option<u64>,
+) -> Result<u64, String> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let parent = destination.parent().ok_or_else(|| "Import destination has no parent directory".to_string())?;
+    std::fs::create_dir_all(parent).map_err(|e| format!("Cannot create import destination: {e}"))?;
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let file_name = destination.file_name().and_then(|s| s.to_str()).unwrap_or("source.bin");
+    let partial = parent.join(format!(".{file_name}.{stamp}.partial"));
+
+    let copy_result = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<u64> {
+        let mut input = source;
+        let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&partial)?;
+        let copied = std::io::copy(&mut input, &mut output)?;
+        output.sync_all()?;
+        std::fs::rename(&partial, &destination)?;
+        Ok(copied)
+    }).await.map_err(|e| format!("Android import worker failed: {e}"))?;
+
+    let copied = match copy_result {
+        Ok(n) => n,
+        Err(e) => {
+            return Err(format!("Could not stream the selected Android file into app storage: {e}"));
+        }
+    };
+    if let Some(expected) = expected_len
+        && expected != copied
+    {
+        let _ = std::fs::remove_file(&destination);
+        return Err(format!("Android provider returned an incomplete file: expected {expected} bytes, copied {copied} bytes"));
+    }
+    Ok(copied)
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn android_pick_file(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_android_fs::AndroidFsExt;
+
+    let imports = android_imports_dir(&app)?;
+    android_prune_idle_imports(&app, &imports);
+
+    let (name, length, source) = {
+        let fs = app.android_fs_async();
+        let selected = fs.picker().pick_file(None, &["*/*"], false).await
+            .map_err(|e| format!("Android file picker failed: {e}"))?;
+        let Some(uri) = selected else { return Ok(None) };
+        let name = fs.get_name(&uri).await.unwrap_or_else(|_| "game-image.bin".to_string());
+        let length = fs.get_len(&uri).await.ok();
+        let source = fs.open_file_readable(&uri).await
+            .map_err(|e| format!("Cannot open the selected Android document: {e}"))?;
+        (name, length, source)
+    };
+
+    let name = android_safe_component(&name, "game-image.bin");
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let destination = imports.join(format!("{stamp}-{name}"));
+    android_copy_stream(source, destination.clone(), length).await?;
+    Ok(Some(destination.to_string_lossy().into_owned()))
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+async fn android_pick_file(_app: AppHandle) -> Result<Option<String>, String> {
+    Err("The Android SAF picker is available only in the Android application".to_string())
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn android_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_android_fs::AndroidFsExt;
+
+    let imports = android_imports_dir(&app)?;
+    android_prune_idle_imports(&app, &imports);
+
+    let (root_uri, root_name) = {
+        let fs = app.android_fs_async();
+        let selected = fs.picker().pick_dir(None, false).await
+            .map_err(|e| format!("Android folder picker failed: {e}"))?;
+        let Some(uri) = selected else { return Ok(None) };
+        let name = fs.get_name(&uri).await.unwrap_or_else(|_| "game-folder".to_string());
+        (uri, name)
+    };
+
+    let safe_root = android_safe_component(&root_name, "game-folder");
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let destination = imports.join(format!("{stamp}-{safe_root}"));
+    std::fs::create_dir_all(&destination).map_err(|e| format!("Cannot create private game-folder staging area: {e}"))?;
+
+    let mut pending = vec![(root_uri, destination.clone())];
+    let mut visited = 0usize;
+    while let Some((source_dir, target_dir)) = pending.pop() {
+        let entries = app.android_fs_async().read_dir(&source_dir).await
+            .map_err(|e| format!("Cannot list an Android folder: {e}"))?;
+        for entry in entries {
+            visited += 1;
+            if visited > 250_000 {
+                let _ = std::fs::remove_dir_all(&destination);
+                return Err("The selected game folder contains more than 250,000 entries; refusing an unbounded import".to_string());
+            }
+            let name = android_safe_component(entry.name(), "unnamed");
+            let target = target_dir.join(name);
+            if entry.is_dir() {
+                std::fs::create_dir_all(&target).map_err(|e| format!("Cannot create imported subfolder: {e}"))?;
+                pending.push((entry.uri().clone(), target));
+            } else if entry.is_file() {
+                let expected = entry.file_len();
+                let source = app.android_fs_async().open_file_readable(entry.uri()).await
+                    .map_err(|e| format!("Cannot open an Android game file: {e}"))?;
+                if let Err(e) = android_copy_stream(source, target, expected).await {
+                    let _ = std::fs::remove_dir_all(&destination);
+                    return Err(e);
+                }
+            }
+        }
+    }
+
+    Ok(Some(destination.to_string_lossy().into_owned()))
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+async fn android_pick_folder(_app: AppHandle) -> Result<Option<String>, String> {
+    Err("The Android SAF folder picker is available only in the Android application".to_string())
+}
+
 #[tauri::command]
 fn home_folder() -> Option<PathBuf> {
     std::env::home_dir().map(|h| dunce::simplified(&h).to_path_buf())
