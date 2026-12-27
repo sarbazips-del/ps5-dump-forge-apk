@@ -344,9 +344,9 @@ fn android_imports_dir(app: &AppHandle) -> Result<PathBuf, String> {
 
 #[cfg(target_os = "android")]
 fn android_safe_component(name: &str, fallback: &str) -> String {
-    let name = name.rsplit(|c: char| c == '/' || c == '\\\\').next().unwrap_or(name);
+    let name = name.rsplit(|c: char| c == '/' || c == '\\').next().unwrap_or(name);
     let cleaned: String = name.chars()
-        .filter(|c| !c.is_control() && *c != '/' && *c != '\\\\' && *c != '\\0')
+        .filter(|c| !c.is_control() && *c != '/' && *c != '\\' && *c != '\0')
         .collect();
     if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
         fallback.to_string()
@@ -387,12 +387,13 @@ async fn android_copy_stream(
     let partial = parent.join(format!(".{file_name}.{stamp}.partial"));
 
     let partial_for_worker = partial.clone();
+    let destination_for_worker = destination.clone();
     let copy_result = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<u64> {
         let mut input = source;
         let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&partial_for_worker)?;
         let copied = std::io::copy(&mut input, &mut output)?;
         output.sync_all()?;
-        std::fs::rename(&partial_for_worker, &destination)?;
+        std::fs::rename(&partial_for_worker, &destination_for_worker)?;
         Ok(copied)
     }).await.map_err(|e| format!("Android import worker failed: {e}"))?;
 
