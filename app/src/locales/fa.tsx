@@ -344,6 +344,9 @@ const fa: Messages = {
     showFinder: `نمایش در ${iso("Finder")}`,
     showExplorer: `نمایش در ${iso("Explorer")}`,
     showFolder: "نمایش در پوشه",
+    exportOutput: "ذخیره در حافظهٔ دستگاه",
+    exportingOutput: "در حال ذخیره…",
+    exportedOutput: "ذخیره شد",
     packTag: {
       lz4Pack: (level) => `بسته‌بندی ${iso("LZ4")} · ${rtlIso(level)}`,
       lz4Unpack: `خروج از بسته‌بندی ${iso("LZ4")}`,
