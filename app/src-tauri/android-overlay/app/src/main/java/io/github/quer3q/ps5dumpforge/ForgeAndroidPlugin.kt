@@ -197,7 +197,7 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun forgetSafUri(invoke: Invoke) {
-        val uriStr = invoke.getString("uri") ?: ""
+        val uriStr = invoke.getArgs().getString("uri", "") ?: ""
         if (uriStr.isNotEmpty()) {
             try {
                 val uri = Uri.parse(uriStr)
@@ -242,7 +242,7 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun openUrl(invoke: Invoke) {
-        val url = invoke.getString("url") ?: ""
+        val url = invoke.getArgs().getString("url", "") ?: ""
         if (!url.startsWith("https://") && !url.startsWith("http://")) {
             invoke.reject("Only http/https URLs are permitted")
             return
@@ -260,29 +260,32 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun jobStarted(invoke: Invoke) {
-        val jobId = invoke.getLong("jobId") ?: 0L
-        val title = invoke.getString("title") ?: "PS5 Dump Forge"
+        val args = invoke.getArgs()
+        val jobId = args.optLong("jobId", 0L)
+        val title = args.getString("title", "PS5 Dump Forge") ?: "PS5 Dump Forge"
         ForgeJobService.start(activity, jobId, title)
         invoke.resolve(JSObject().put("ok", true))
     }
 
     @Command
     fun jobProgress(invoke: Invoke) {
-        val jobId = invoke.getLong("jobId") ?: 0L
-        val title = invoke.getString("title") ?: "PS5 Dump Forge"
-        val stage = invoke.getString("stage") ?: ""
-        val done = invoke.getLong("done") ?: 0L
-        val total = invoke.getLong("total") ?: 0L
+        val args = invoke.getArgs()
+        val jobId = args.optLong("jobId", 0L)
+        val title = args.getString("title", "PS5 Dump Forge") ?: "PS5 Dump Forge"
+        val stage = args.getString("stage", "") ?: ""
+        val done = args.optLong("done", 0L)
+        val total = args.optLong("total", 0L)
         ForgeJobService.update(activity, jobId, title, stage, done, total)
         invoke.resolve(JSObject().put("ok", true))
     }
 
     @Command
     fun jobFinished(invoke: Invoke) {
-        val jobId = invoke.getLong("jobId") ?: 0L
-        val title = invoke.getString("title") ?: "PS5 Dump Forge"
-        val ok = invoke.getBoolean("ok") ?: false
-        val detail = invoke.getString("detail") ?: ""
+        val args = invoke.getArgs()
+        val jobId = args.optLong("jobId", 0L)
+        val title = args.getString("title", "PS5 Dump Forge") ?: "PS5 Dump Forge"
+        val ok = args.getBoolean("ok", false)
+        val detail = args.getString("detail", "") ?: ""
         ForgeJobService.finish(activity, jobId, title, ok, detail)
         invoke.resolve(JSObject().put("ok", true))
     }
