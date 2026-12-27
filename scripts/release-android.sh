@@ -115,6 +115,8 @@ fi
 python3 app/src-tauri/android-overlay/patch-android-project.py
 
 # 3. Build optimized ARM64-only RELEASE APK (NO --debug flag!)
+# Align ARM64 Android native .so LOAD segments to 16 KB for Android 15/16/17 16 KB page-size devices.
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="${CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS:+$CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS }-C link-arg=-Wl,-z,max-page-size=16384"
 echo "Running: npx tauri android build --apk --target aarch64 --ci"
 (cd app && npx tauri android build --apk --target aarch64 --ci)
 
@@ -130,10 +132,15 @@ if [[ -z "${CANDIDATE_APK}" || ! -f "${CANDIDATE_APK}" ]]; then
 fi
 echo "Selected release APK: ${CANDIDATE_APK}"
 
-# 5. Zipalign and verify / ensure release signature with apksigner (v2 + v3)
+# 5. Zipalign (prefer 16 KB page alignment for Android 15+ devices) and verify / ensure release signature (v2 + v3)
 mkdir -p dist
 ALIGNED_APK="${TMP_KEY_DIR}/aligned.apk"
-"${ZIPALIGN}" -f -p 4 "${CANDIDATE_APK}" "${ALIGNED_APK}"
+if "${ZIPALIGN}" -P 16 -f 4 "${CANDIDATE_APK}" "${ALIGNED_APK}" 2>/dev/null; then
+  echo "Zipaligned with 16 KB page alignment (-P 16)"
+else
+  "${ZIPALIGN}" -f -p 4 "${CANDIDATE_APK}" "${ALIGNED_APK}"
+  echo "Zipaligned with 4 KB page alignment (-p 4)"
+fi
 
 if ! "${APKSIGNER}" verify "${ALIGNED_APK}" >/dev/null 2>&1; then
   echo "Signing aligned release APK with apksigner..."
@@ -184,6 +191,60 @@ echo "--- ELF Header ---"
 }
 echo "--- ELF NEEDED libraries ---"
 "${NDK_BIN}/llvm-readelf" -d "${SO_EXTRACT}" | grep NEEDED || true
+
+echo "--- ELF LOAD segment alignment ---"
+LOAD_ALIGN=$("${NDK_BIN}/llvm-readelf" -l "${SO_EXTRACT}" | awk '/^  LOAD/{getline; print $NF}' | sort -u | tr '\n' ' ')
+echo "PT_LOAD alignments: ${LOAD_ALIGN}"
+echo "::notice title=ELF LOAD Alignment::${LOAD_ALIGN}"
+
+echo "--- Exported JNI Java_* symbols ---"
+JAVA_SYMS=$("${NDK_BIN}/llvm-nm" -D --defined-only "${SO_EXTRACT}" | awk '$3 ~ /^Java_/{print $3}' | sort)
+echo "${JAVA_SYMS}"
+JAVA_COUNT=$(echo "${JAVA_SYMS}" | grep -c '^Java_' || true)
+echo "::notice title=JNI Java_* count::${JAVA_COUNT}"
+for REQ_SYM in \
+  "Java_app_tauri_plugin_PluginManager_handlePluginResponse" \
+  "Java_app_tauri_plugin_PluginManager_sendChannelData" \
+  "Java_io_github_quer3q_ps5dumpforge_ForgeAndroidPlugin_nativeCancelJob"; do
+  if ! echo "${JAVA_SYMS}" | grep -qx "${REQ_SYM}"; then
+    echo "::error::Missing required JNI symbol in libps5_dump_forge_gui_lib.so: ${REQ_SYM}"
+    exit 1
+  fi
+done
+RUST_SYMS=$(echo "${JAVA_SYMS}" | grep '_Rust_' | tr '\n' ',' || true)
+echo "::notice title=JNI Rust_* Symbols::${RUST_SYMS}"
+echo "All required JNI symbols verified!"
+
+echo "--- Merged AndroidManifest.xml verification ---"
+MANIFEST_XML=$("${AAPT2}" dump xmltree "${OUT_APK}" --file AndroidManifest.xml)
+for REQ_ENTRY in "ForgeApplication" "MainActivity" "CrashActivity" "ForgeJobService"; do
+  if ! echo "${MANIFEST_XML}" | grep -q "${REQ_ENTRY}"; then
+    echo "::error::Missing ${REQ_ENTRY} in merged AndroidManifest.xml"
+    exit 1
+  fi
+done
+if echo "${MANIFEST_XML}" | grep -q "MANAGE_EXTERNAL_STORAGE"; then
+  echo "::error::Forbidden MANAGE_EXTERNAL_STORAGE found in merged AndroidManifest.xml!"
+  exit 1
+fi
+APP_CLASS_LINE=$(echo "${MANIFEST_XML}" | grep -m1 'android:name.*ForgeApplication' || true)
+echo "::notice title=Manifest Verified::ForgeApplication MainActivity CrashActivity ForgeJobService present (${APP_CLASS_LINE})"
+
+echo "--- Generated MainActivity.kt check ---"
+MAIN_KT=$(find app/src-tauri/gen/android/app/src/main/java -name "MainActivity.kt" | head -n1 || true)
+if [[ -n "${MAIN_KT}" ]]; then
+  echo "::notice title=MainActivity.kt::$(cat "${MAIN_KT}" | tr '\n' ' ' | cut -c1-240)"
+fi
+
+echo "--- Original Logo & Notification Icons inside APK ---"
+ICON_LIST=$(unzip -Z1 "${OUT_APK}" | grep -E '^res/.*(ic_launcher|ic_stat_forge)' | sort || true)
+echo "${ICON_LIST}"
+ICON_COUNT=$(echo "${ICON_LIST}" | grep -c 'ic_' || true)
+if [[ "${ICON_COUNT}" -lt 5 ]]; then
+  echo "::warning::Few named icon entries (${ICON_COUNT}); checking aapt2 badging application-icon entries"
+fi
+BADGING_ICONS=$("${AAPT2}" dump badging "${OUT_APK}" | grep -E '^application-icon-|^application: ' | tr '\n' ' ' || true)
+echo "::notice title=APK Icons Verified::count=${ICON_COUNT} ${BADGING_ICONS}"
 
 echo "--- aapt2 badging ---"
 BADGING=$("${AAPT2}" dump badging "${OUT_APK}")

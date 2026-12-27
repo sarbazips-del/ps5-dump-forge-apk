@@ -16,6 +16,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuil
 
 #[cfg(target_os = "android")]
 mod android;
+mod diag;
 #[cfg(any(windows, target_os = "linux", test))]
 mod file_updater;
 #[cfg(target_os = "macos")]
@@ -1421,8 +1422,71 @@ async fn android_request_notifications(app: AppHandle) -> Result<serde_json::Val
     }
 }
 
+#[tauri::command]
+async fn diag_read_logs(app: AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        blocking(app, |app, _| android::diag_read_logs(app)).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(serde_json::Value::Null)
+    }
+}
+
+#[tauri::command]
+async fn diag_write_event(
+    app: AppHandle,
+    section: String,
+    level: String,
+    message: String,
+    detail: Option<String>,
+) -> Result<(), String> {
+    let detail = detail.unwrap_or_default();
+    diag::log(&section, &level, &message, &detail);
+    #[cfg(target_os = "android")]
+    {
+        let _ = blocking(app, move |app, _| {
+            android::diag_write_event(app, &section, &level, &message, &detail)
+        })
+        .await;
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
+    Ok(())
+}
+
+#[tauri::command]
+async fn diag_clear_logs(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        blocking(app, |app, _| android::diag_clear_logs(app).map(|_| ())).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(())
+    }
+}
+
+#[tauri::command]
+async fn diag_share_logs(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        blocking(app, |app, _| android::diag_share_logs(app).map(|_| ())).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("Share logs is Android-only".to_string())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    diag::install();
+    diag::info("startup", "ps5_dump_forge_gui_lib::run() entered");
     #[cfg(target_os = "linux")]
     appimage_start();
     #[cfg(windows)]
@@ -1445,6 +1509,7 @@ pub fn run() {
     });
     let app = builder
         .setup(|app| {
+            diag::info("setup", "Builder setup closure entered");
             // No exe path (or a panic in core) leaves WebView data in the OS default place.
             #[cfg(not(any(target_os = "macos", target_os = "android")))]
             let webview_dir = std::env::current_exe()
@@ -1458,11 +1523,24 @@ pub fn run() {
                         .ok()
                         .and_then(|p| p.parse().ok())
                         .unwrap_or(connect::PORT);
-                    Connect::start(&dir, port)
-                        .map(Arc::new)
-                        .map_err(|e| format!("Connect couldn't start: {}: {e}", dir.display()))
+                    diag::info("setup", &format!("Starting Connect in {} on port {port}", dir.display()));
+                    match Connect::start(&dir, port) {
+                        Ok(c) => {
+                            diag::info("setup", "Connect started OK");
+                            Ok(Arc::new(c))
+                        }
+                        Err(e) => {
+                            let msg = format!("Connect couldn't start: {}: {e}", dir.display());
+                            diag::warn("setup", "Connect start failed (non-fatal)", &msg);
+                            Err(msg)
+                        }
+                    }
                 }
-                Err(e) => Err(format!("Connect couldn't start: no app data folder: {e}")),
+                Err(e) => {
+                    let msg = format!("Connect couldn't start: no app data folder: {e}");
+                    diag::warn("setup", "app_data_dir unavailable (non-fatal)", &msg);
+                    Err(msg)
+                }
             };
             // A peer's writes never land in what this device's unfinished jobs use.
             if let Ok(connect) = &connect {
@@ -1552,7 +1630,22 @@ pub fn run() {
             if let Err(err) = window.build() {
                 webview2::startup_failed(&err);
             }
-            #[cfg(not(windows))]
+            #[cfg(target_os = "android")]
+            {
+                diag::info("setup", "Building Android main WebView window");
+                if let Err(err) = window.build() {
+                    let detail = format!("{err:#}");
+                    diag::fatal("window", "Failed to build Android WebView window", &detail);
+                    android::show_fatal_crash(
+                        app.handle(),
+                        "Failed to build WebView window",
+                        &detail,
+                    );
+                    return Err(Box::new(err));
+                }
+                diag::info("setup", "Android main WebView window built OK");
+            }
+            #[cfg(not(any(windows, target_os = "android")))]
             window.build()?;
             Ok(())
         })
@@ -1612,11 +1705,28 @@ pub fn run() {
             android_forget_saf_uri,
             android_open_app_settings,
             android_request_notifications,
+            diag_read_logs,
+            diag_write_event,
+            diag_clear_logs,
+            diag_share_logs,
         ])
         .build(tauri::generate_context!());
     #[cfg(windows)]
     let app = app.unwrap_or_else(|err| webview2::startup_failed(&err));
-    #[cfg(not(windows))]
+    #[cfg(target_os = "android")]
+    let app = match app {
+        Ok(a) => {
+            diag::info("startup", "Tauri app built OK; entering app.run()");
+            a
+        }
+        Err(err) => {
+            let detail = format!("{err:#}");
+            diag::fatal("builder", "Tauri app builder failed on Android", &detail);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            return;
+        }
+    };
+    #[cfg(not(any(windows, target_os = "android")))]
     let app = app.expect("failed to build the app");
 
     app.run(|app, event| match event {

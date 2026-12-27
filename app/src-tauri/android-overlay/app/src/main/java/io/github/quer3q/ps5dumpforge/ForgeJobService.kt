@@ -52,8 +52,9 @@ class ForgeJobService : Service() {
                 } else {
                     context.startService(intent)
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // Background launch restricted by OS; conversion continues while app stays open.
+                ForgeCrashLogger.logThrowable("job-service", "startForegroundService failed for jobId=$jobId", e)
             }
         }
 
@@ -165,6 +166,7 @@ class ForgeJobService : Service() {
 
     /** Required on Android 15+ (API 35+) when the system dataSync FGS timeout expires. */
     override fun onTimeout(startId: Int, fgsType: Int) {
+        ForgeCrashLogger.log("job-service", "WARN", "dataSync FGS timeout reached (startId=$startId, fgsType=$fgsType)")
         activeJobs.clear()
         releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -250,7 +252,7 @@ class ForgeJobService : Service() {
             else -> "Working…"
         }
         val builder = NotificationCompat.Builder(this, CHANNEL_PROGRESS)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(R.drawable.ic_stat_forge)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
@@ -269,10 +271,7 @@ class ForgeJobService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val statusTitle = if (ok) "$title — Done" else "$title — Failed"
         val notif = NotificationCompat.Builder(this, CHANNEL_DONE)
-            .setSmallIcon(
-                if (ok) android.R.drawable.stat_sys_download_done
-                else android.R.drawable.stat_notify_error
-            )
+            .setSmallIcon(R.drawable.ic_stat_forge)
             .setContentTitle(statusTitle)
             .setContentText(detail.take(180))
             .setStyle(NotificationCompat.BigTextStyle().bigText(detail))

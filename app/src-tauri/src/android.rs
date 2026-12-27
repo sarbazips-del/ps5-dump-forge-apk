@@ -33,11 +33,23 @@ fn now_ms() -> u64 {
 pub(crate) fn init_plugin() -> TauriPlugin<Wry> {
     PluginBuilder::new("forge-android")
         .setup(|app, api| {
-            let handle = api.register_android_plugin(PLUGIN_PACKAGE, PLUGIN_CLASS)?;
-            app.manage(AndroidBridge(handle));
-            let cell = APP_HANDLE.get_or_init(|| Mutex::new(None));
-            if let Ok(mut guard) = cell.lock() {
-                *guard = Some(app.clone());
+            crate::diag::info("plugin", "Registering ForgeAndroidPlugin");
+            match api.register_android_plugin(PLUGIN_PACKAGE, PLUGIN_CLASS) {
+                Ok(handle) => {
+                    app.manage(AndroidBridge(handle));
+                    let cell = APP_HANDLE.get_or_init(|| Mutex::new(None));
+                    if let Ok(mut guard) = cell.lock() {
+                        *guard = Some(app.clone());
+                    }
+                    crate::diag::info("plugin", "ForgeAndroidPlugin registered OK");
+                }
+                Err(e) => {
+                    crate::diag::error(
+                        "plugin",
+                        "ForgeAndroidPlugin registration failed",
+                        &format!("{e:#}"),
+                    );
+                }
             }
             Ok(())
         })
@@ -107,6 +119,48 @@ pub(crate) fn request_notifications(app: &AppHandle) -> Result<Value, String> {
 
 pub(crate) fn open_url(app: &AppHandle, url: &str) -> Result<(), String> {
     call(app, "openUrl", json!({ "url": url })).map(|_| ())
+}
+
+pub(crate) fn diag_read_logs(app: &AppHandle) -> Result<Value, String> {
+    call(app, "diagReadLogs", json!({}))
+}
+
+pub(crate) fn diag_write_event(
+    app: &AppHandle,
+    section: &str,
+    level: &str,
+    message: &str,
+    detail: &str,
+) -> Result<Value, String> {
+    call(
+        app,
+        "diagWriteEvent",
+        json!({
+            "section": section,
+            "level": level,
+            "message": message,
+            "detail": detail,
+        }),
+    )
+}
+
+pub(crate) fn diag_clear_logs(app: &AppHandle) -> Result<Value, String> {
+    call(app, "diagClearLogs", json!({}))
+}
+
+pub(crate) fn diag_share_logs(app: &AppHandle) -> Result<Value, String> {
+    call(app, "diagShareLogs", json!({}))
+}
+
+pub(crate) fn show_fatal_crash(app: &AppHandle, title: &str, detail: &str) {
+    let _ = call(
+        app,
+        "showFatalCrash",
+        json!({
+            "title": title,
+            "detail": detail,
+        }),
+    );
 }
 
 pub(crate) fn notify_job_start(app: &AppHandle, job_id: u64, title: &str) {

@@ -16,7 +16,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
+TOOLS_NS = "http://schemas.android.com/tools"
 ET.register_namespace("android", ANDROID_NS)
+ET.register_namespace("tools", TOOLS_NS)
 
 PKG_PATH = Path("java/io/github/quer3q/ps5dumpforge")
 
@@ -81,9 +83,13 @@ def patch_manifest(manifest_path: Path) -> None:
     if app_el is None:
         raise SystemExit(f"Missing <application> in {manifest_path}")
 
+    app_el.attrib[a("name")] = ".ForgeApplication"
+    app_el.attrib[a("icon")] = "@mipmap/ic_launcher"
+    app_el.attrib[a("roundIcon")] = "@mipmap/ic_launcher_round"
     app_el.attrib[a("usesCleartextTraffic")] = "true"
     app_el.attrib[a("networkSecurityConfig")] = "@xml/network_security_config"
     app_el.attrib[a("requestLegacyExternalStorage")] = "true"
+    app_el.attrib[a("extractNativeLibs")] = "false"
     app_el.attrib[a("label")] = "PS5 Dump Forge"
     app_el.attrib[a("supportsRtl")] = "true"
 
@@ -96,6 +102,24 @@ def patch_manifest(manifest_path: Path) -> None:
             )
             act.attrib[a("screenOrientation")] = "unspecified"
             act.attrib[a("windowSoftInputMode")] = "adjustResize"
+
+    # Register native crash viewer Activity (zero Rust/WebView dependencies).
+    has_crash_activity = any(
+        act.attrib.get(a("name"), "").endswith("CrashActivity")
+        for act in app_el.findall("activity")
+    )
+    if not has_crash_activity:
+        ET.SubElement(
+            app_el,
+            "activity",
+            {
+                a("name"): ".CrashActivity",
+                a("exported"): "false",
+                a("launchMode"): "singleTask",
+                a("theme"): "@android:style/Theme.Material.NoActionBar",
+                a("configChanges"): "orientation|screenSize|keyboardHidden",
+            },
+        )
 
     # Register ForgeJobService for background conversions/transfers.
     has_service = any(
@@ -156,6 +180,7 @@ android {{
 
     packaging {{
         jniLibs {{
+            useLegacyPackaging = false
             excludes += listOf(
                 "lib/armeabi-v7a/**",
                 "lib/armeabi/**",
@@ -222,6 +247,20 @@ def main() -> None:
 
     version_name, version_code = parse_version(repo_root / "Cargo.toml")
     copy_overlay(overlay_root, android_root)
+
+    # Generate original PS5 Dump Forge Android icons from app/src-tauri/icons/icon.icns.
+    sys.path.insert(0, str(overlay_root))
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("generate_icons", overlay_root / "generate-icons.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.generate_android_icons(
+        repo_root / "app" / "src-tauri" / "icons" / "icon.icns",
+        android_root / "app" / "src" / "main" / "res",
+    )
+
     patch_manifest(android_root / "app" / "src" / "main" / "AndroidManifest.xml")
 
     app_gradle = android_root / "app" / "build.gradle.kts"

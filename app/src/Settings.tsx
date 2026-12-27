@@ -12,6 +12,13 @@ import {
   isAndroid,
   type AndroidStorageInfo,
 } from "./android";
+import {
+  diagClearLogs,
+  diagReadLogs,
+  diagShareLogs,
+  diagText,
+  type DiagLogsBundle,
+} from "./diag";
 import { api, jobNotifications, pick, runtimePlatform } from "./api";
 import { CardHead } from "./common";
 import { getChoice, type Lang, LANGS, setLang, useMessages } from "./i18n";
@@ -115,6 +122,8 @@ export function Settings(props: { shown: boolean }) {
       <OutputCard />
 
       <AndroidCard shown={props.shown} />
+
+      <DiagnosticsCard shown={props.shown} />
 
       <NotificationGroup shown={props.shown} />
 
@@ -267,6 +276,96 @@ function AndroidCard(props: { shown: boolean }) {
           </div>
         </div>
       ))}
+    </section>
+  );
+}
+
+function DiagnosticsCard(props: { shown: boolean }) {
+  const onAndroid = isAndroid();
+  const [bundle, setBundle] = useState<DiagLogsBundle | null>(null);
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const load = () => {
+    if (!onAndroid) return;
+    void diagReadLogs().then(setBundle);
+  };
+  useEffect(() => {
+    if (onAndroid && props.shown && open) load();
+  }, [onAndroid, props.shown, open]);
+  if (!onAndroid) return null;
+  const dt = diagText();
+  const copy = async () => {
+    const text = bundle?.report || "";
+    if (!text) return;
+    await navigator.clipboard?.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+  const clear = async () => {
+    await diagClearLogs();
+    load();
+  };
+  return (
+    <section className="card settings-group" aria-labelledby="s-diag">
+      <CardHead icon="scale" title={dt.title} id="s-diag" />
+      <p className="muted hint">{dt.hint}</p>
+      {bundle?.externalLogDir && (
+        <div className="settings-row">
+          <div className="settings-text">
+            <span className="settings-label">{dt.pathLabel}</span>
+            <span className="muted hint mono" style={{ wordBreak: "break-all" }}>
+              {bundle.externalLogDir}
+            </span>
+          </div>
+        </div>
+      )}
+      <div className="settings-row">
+        <div className="settings-buttons" style={{ flexWrap: "wrap", gap: 6 }}>
+          <button
+            type="button"
+            className="small primary"
+            onClick={() => {
+              const next = !open;
+              setOpen(next);
+              if (next) load();
+            }}
+          >
+            {open ? dt.hide : dt.view}
+          </button>
+          {open && (
+            <button type="button" className="small" onClick={load}>
+              {dt.refresh}
+            </button>
+          )}
+          <button type="button" className="small" disabled={!bundle?.report} onClick={() => void copy()}>
+            {copied ? dt.copied : dt.copy}
+          </button>
+          <button type="button" className="small" onClick={() => void diagShareLogs()}>
+            {dt.share}
+          </button>
+          <button type="button" className="small" onClick={() => void clear()}>
+            {dt.clear}
+          </button>
+        </div>
+      </div>
+      {open && (
+        <pre
+          className="mono"
+          style={{
+            marginTop: 8,
+            maxHeight: 320,
+            overflow: "auto",
+            padding: 10,
+            borderRadius: 8,
+            background: "rgba(0,0,0,0.3)",
+            fontSize: 11,
+            whiteSpace: "pre-wrap",
+            wordBreak: "break-word",
+          }}
+        >
+          {bundle?.report || dt.empty}
+        </pre>
+      )}
     </section>
   );
 }

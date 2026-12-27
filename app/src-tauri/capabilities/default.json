@@ -53,6 +53,10 @@
     "allow-android-pick-file",
     "allow-android-forget-saf-uri",
     "allow-android-open-app-settings",
-    "allow-android-request-notifications"
+    "allow-android-request-notifications",
+    "allow-diag-read-logs",
+    "allow-diag-write-event",
+    "allow-diag-clear-logs",
+    "allow-diag-share-logs"
   ]
 }

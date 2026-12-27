@@ -51,6 +51,10 @@ const COMMANDS: &[&str] = &[
     "android_forget_saf_uri",
     "android_open_app_settings",
     "android_request_notifications",
+    "diag_read_logs",
+    "diag_write_event",
+    "diag_clear_logs",
+    "diag_share_logs",
 ];
 
 fn main() {

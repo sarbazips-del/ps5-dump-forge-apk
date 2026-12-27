@@ -12,6 +12,7 @@ import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -41,9 +42,35 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
 
         fun cancelFromNotification(jobId: Long) {
             try {
+                ForgeCrashLogger.log("job", "INFO", "Cancel tapped in notification for jobId=$jobId")
                 nativeCancelJob(jobId)
-            } catch (_: UnsatisfiedLinkError) {
-                // Native library not yet loaded.
+            } catch (e: UnsatisfiedLinkError) {
+                ForgeCrashLogger.logThrowable("job", "nativeCancelJob unavailable", e)
+            }
+        }
+    }
+
+    init {
+        ForgeCrashLogger.init(activity)
+        ForgeCrashLogger.log("plugin", "INFO", "ForgeAndroidPlugin initialized")
+    }
+
+    override fun load(webView: WebView) {
+        super.load(webView)
+        ForgeCrashLogger.log("plugin", "INFO", "ForgeAndroidPlugin.load webView=${webView.javaClass.simpleName}")
+        val unread = ForgeCrashLogger.unreadCrashReport()
+        if (unread != null) {
+            ForgeCrashLogger.log("plugin", "WARN", "Previous launch left an unread crash report; surfacing CrashActivity")
+            activity.runOnUiThread {
+                try {
+                    val intent = Intent(activity, CrashActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        putExtra(CrashActivity.EXTRA_REPORT, unread.take(200_000))
+                    }
+                    activity.startActivity(intent)
+                } catch (e: Exception) {
+                    ForgeCrashLogger.logThrowable("plugin", "Could not launch CrashActivity", e)
+                }
             }
         }
     }
@@ -297,6 +324,70 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         val ok = args.getBoolean("ok", false)
         val detail = args.getString("detail", "") ?: ""
         ForgeJobService.finish(activity, jobId, title, ok, detail)
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    @Command
+    fun diagReadLogs(invoke: Invoke) {
+        val ret = JSObject()
+        ret.put("internalLogDir", ForgeCrashLogger.internalLogDirPath(activity))
+        ret.put("externalLogDir", ForgeCrashLogger.externalLogDirPath(activity))
+        ret.put("deviceSummary", ForgeCrashLogger.deviceSummary(activity))
+        ret.put("crashLatest", ForgeCrashLogger.readCrashLatest())
+        ret.put("previousExit", ForgeCrashLogger.readPreviousExit())
+        ret.put("eventsTail", ForgeCrashLogger.readEventsTail(48_000))
+        ret.put("report", ForgeCrashLogger.buildReport(activity))
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun diagWriteEvent(invoke: Invoke) {
+        val args = invoke.getArgs()
+        val section = args.getString("section", "ui") ?: "ui"
+        val level = args.getString("level", "INFO") ?: "INFO"
+        val message = args.getString("message", "") ?: ""
+        val detail = args.getString("detail", "") ?: ""
+        if (message.isNotEmpty()) {
+            ForgeCrashLogger.log(section, level, message, detail)
+        }
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    @Command
+    fun diagClearLogs(invoke: Invoke) {
+        ForgeCrashLogger.clearLogs()
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    @Command
+    fun diagShareLogs(invoke: Invoke) {
+        try {
+            ForgeCrashLogger.shareReport(activity)
+            invoke.resolve(JSObject().put("ok", true))
+        } catch (e: Exception) {
+            ForgeCrashLogger.logThrowable("diag", "Share logs failed", e)
+            invoke.reject("Could not share logs: ${e.message}")
+        }
+    }
+
+    @Command
+    fun showFatalCrash(invoke: Invoke) {
+        val args = invoke.getArgs()
+        val title = args.getString("title", "Fatal error") ?: "Fatal error"
+        val detail = args.getString("detail", "") ?: ""
+        val report = ForgeCrashLogger.writeFatalCrash(title = title, throwable = null, detail = detail, threadName = "rust")
+        activity.runOnUiThread {
+            try {
+                ForgeCrashLogger.markCrashShown()
+                val intent = Intent(activity, CrashActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    putExtra(CrashActivity.EXTRA_REPORT, report.take(200_000))
+                }
+                activity.startActivity(intent)
+            } catch (e: Exception) {
+                ForgeCrashLogger.logThrowable("diag", "Could not start CrashActivity", e)
+            }
+        }
         invoke.resolve(JSObject().put("ok", true))
     }
 
