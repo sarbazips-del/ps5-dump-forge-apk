@@ -50,6 +50,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install Android SDK and NDK
         run: |
@@ -114,8 +116,9 @@ jobs:
           import pathlib, sys
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
-          if "forgeArm64Only" in s:
-              raise SystemExit("Android Gradle file already contains forgeArm64Only configuration")
+          marker = "// PS5 Dump Forge CI: strictly one ABI and a signed optimized Release APK."
+          if marker in s:
+              raise SystemExit("Android Gradle file already contains PS5 Dump Forge CI signing configuration")
           imports = "import java.io.FileInputStream\nimport java.util.Properties\n"
           s = imports + s
           s += r"""
