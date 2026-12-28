@@ -1,0 +1,138 @@
+name: Symbol Diag
+
+on:
+  push:
+    branches:
+      - "arena/**"
+    paths:
+      - ".github/workflows/sym-diag.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install aarch64 binutils
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq binutils-aarch64-linux-gnu unzip python3
+
+      - name: Download artifact 18021353059 and inspect crash PCs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -e
+          gh api "repos/${REPO}/actions/artifacts/18021353059/zip" > /tmp/art.zip
+          unzip -o /tmp/art.zip -d /tmp/art
+          APK=$(find /tmp/art -name "*.apk" | head -n1)
+          unzip -p "$APK" "lib/arm64-v8a/libps5_dump_forge_gui_lib.so" > /tmp/lib.so
+          ls -lh /tmp/lib.so
+
+          python3 - <<'PY'
+          import re, subprocess, struct
+          from pathlib import Path
+
+          so = "/tmp/lib.so"
+          data = Path(so).read_bytes()
+
+          def emit(title, text):
+              text = text[-3200:]
+              enc = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::notice title={title}::{enc}")
+
+          secs = subprocess.check_output(["aarch64-linux-gnu-readelf", "-SW", so], text=True)
+          emit("sections", "\n".join([l for l in secs.splitlines() if any(k in l for k in (".text", ".rodata", ".init_array", ".fini_array", ".plt", ".data", "Name"))]))
+
+          # Disassemble around both crash PCs
+          for name, pc in [("pc0_11288cc", 0x11288cc), ("pc1_11053b8", 0x11053b8)]:
+              d = subprocess.check_output([
+                  "aarch64-linux-gnu-objdump", "-d",
+                  f"--start-address={hex(pc - 0x60)}",
+                  f"--stop-address={hex(pc + 0x40)}",
+                  so,
+              ], text=True)
+              emit(name, d)
+
+          # Check dynamic symbols near those addresses and check .init_array
+          dyns = subprocess.check_output(["aarch64-linux-gnu-nm", "-D", "--defined-only", "-n", so], text=True)
+          near = []
+          for line in dyns.splitlines():
+              parts = line.split()
+              if len(parts) >= 3:
+                  addr = int(parts[0], 16)
+                  if 0x10f0000 <= addr <= 0x1140000:
+                      near.append(line)
+          emit("dyns_near", "\n".join(near[-40:]) if near else "none in 0x10f0000..0x1140000")
+
+          # Check .init_array entries
+          init_hex = subprocess.check_output(["aarch64-linux-gnu-readelf", "-x", ".init_array", so], text=True)
+          emit("init_array", init_hex[:2500])
+
+          # Find exact bl/adrp targets & strings around pc0 and pc1
+          dis0 = subprocess.check_output([
+              "aarch64-linux-gnu-objdump", "-d",
+              f"--start-address={hex(0x11288cc - 0x100)}",
+              f"--stop-address={hex(0x11288cc + 0x40)}",
+              so,
+          ], text=True)
+          dis1 = subprocess.check_output([
+              "aarch64-linux-gnu-objdump", "-d",
+              f"--start-address={hex(0x11053b8 - 0x100)}",
+              f"--stop-address={hex(0x11053b8 + 0x40)}",
+              so,
+          ], text=True)
+
+          # Also check which PLT / dynamic symbol pc0 jumps to or calls
+          plt_out = subprocess.check_output([
+              "aarch64-linux-gnu-readelf", "-r", so
+          ], text=True)
+          jump_targets = set()
+          for d in (dis0, dis1):
+              for m in re.finditer(r'\bbl\s+([0-9a-f]+)', d):
+                  jump_targets.add(int(m.group(1), 16))
+              for m in re.finditer(r'\bb\s+([0-9a-f]+)', d):
+                  jump_targets.add(int(m.group(1), 16))
+          info = [f"jump_targets={[hex(t) for t in sorted(jump_targets)[:20]]}"]
+
+          # Extract printable strings referenced by adrp+add near pc0/pc1
+          secs_lines = secs.splitlines()
+          ro_vaddr = ro_off = ro_sz = 0
+          for l in secs_lines:
+              if " .rodata " in l:
+                  ps = l.split()
+                  idx = ps.index(".rodata")
+                  ro_vaddr = int(ps[idx+2], 16)
+                  ro_off = int(ps[idx+3], 16)
+                  ro_sz = int(ps[idx+4], 16)
+          def read_str(vaddr):
+              if ro_vaddr <= vaddr < ro_vaddr + ro_sz:
+                  off = ro_off + (vaddr - ro_vaddr)
+                  chunk = data[off:off+120]
+                  s = chunk.split(b"\x00", 1)[0]
+                  try:
+                      t = s.decode("utf-8")
+                      if len(t) >= 3 and all(32 <= ord(c) < 127 or c in "\n\t" for c in t):
+                          return t
+                  except Exception:
+                      pass
+              return None
+
+          for label, d in [("str0", dis0), ("str1", dis1)]:
+              regs = {}
+              found = []
+              for line in d.splitlines():
+                  m = re.search(r'adrp\s+(x\d+),\s*([0-9a-f]+)', line)
+                  if m:
+                      regs[m.group(1)] = int(m.group(2), 16)
+                  m = re.search(r'add\s+(x\d+),\s*(x\d+),\s*#0x([0-9a-f]+)', line)
+                  if m and m.group(2) in regs:
+                      addr = regs[m.group(2)] + int(m.group(3), 16)
+                      s = read_str(addr)
+                      if s:
+                          found.append(f"{hex(addr)}={s!r}")
+              info.append(f"{label}: " + "; ".join(found[:12]))
+          emit("refs", "\n".join(info))
+          PY
