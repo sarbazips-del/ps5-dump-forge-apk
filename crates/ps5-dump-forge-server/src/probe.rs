@@ -292,8 +292,8 @@ fn probe_http_state(base: SocketAddr, http_port: u16) -> Option<HttpConnectDevic
             .or_else(|| text.split_once("\n\n"))
             .map(|(_, b)| b.trim())
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "no body"))?;
-        let state: HttpConnectState =
-            serde_json::from_str(body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let state: HttpConnectState = serde_json::from_str(body)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         Ok(state.device)
     })
     .ok()
