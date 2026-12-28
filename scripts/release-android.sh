@@ -254,15 +254,16 @@ if missing:
 # Guard against accidental static Bionic libc.a linkage inside a shared .so!
 # If libc.a gets pulled in, compiler-rt's init_have_lse_atomics() calls static getauxval(),
 # which dereferences NULL __libc_globals->auxv and SEGFAULTs inside dlopen() on every device.
+undef_names = {l.split()[1].split("@", 1)[0] for l in undef_out.splitlines() if len(l.split()) >= 2}
+if "getauxval" not in undef_names:
+    print("::error title=Static libc.a Detected::getauxval is NOT dynamically imported from libc.so!")
+    sys.exit(1)
+# __stack_chk_fail is only emitted when a TU uses -fstack-protector; ensure no static copy is defined.
 if "stack corruption detected (-fstack-protector)" in Path(so).read_bytes().decode("latin1"):
     print("::error title=Static libc.a Detected::Found Bionic static libc.a string inside libps5_dump_forge_gui_lib.so!")
     sys.exit(1)
-undef_names = {l.split()[1].split("@", 1)[0] for l in undef_out.splitlines() if len(l.split()) >= 2}
-for req_dyn in ("getauxval", "__stack_chk_fail"):
-    if req_dyn not in undef_names:
-        print(f"::error title=Static libc.a Detected::{req_dyn} is NOT dynamically imported from libc.so!")
-        sys.exit(1)
-print("::notice title=dlopen Symbol Check::0 missing symbols; getauxval & __stack_chk_fail dynamically linked from libc.so; no static libc.a")
+stack_chk_state = "dynamic(libc.so)" if "__stack_chk_fail" in undef_names else "not-referenced"
+print(f"::notice title=dlopen Symbol Check::0 missing symbols; getauxval=dynamic(libc.so); __stack_chk_fail={stack_chk_state}; no static libc.a")
 PY
 
 echo "--- ELF LOAD segment alignment ---"
