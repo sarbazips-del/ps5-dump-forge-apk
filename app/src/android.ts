@@ -2,7 +2,7 @@
 // Uses `transport.call` (never imports @tauri-apps directly) so `build:http` stays Tauri-free.
 
 import { transport } from "forge-transport";
-import { getChoice } from "./i18n";
+import { msg } from "./i18n";
 
 export interface SafGrant {
   uri: string;
@@ -99,89 +99,8 @@ export async function androidRequestAllFiles(): Promise<{ granted: boolean; open
   }
 }
 
-export interface AndroidText {
-  addFolderSaf: string;
-  pickFileSaf: string;
-  storageTitle: string;
-  storageHint: string;
-  grantedFolders: string;
-  noGrants: string;
-  forget: string;
-  appSettings: string;
-  notifications: string;
-  notificationsOn: string;
-  notificationsAsk: string;
-  allFilesTitle: string;
-  allFilesGranted: string;
-  allFilesGrant: string;
-  allFilesHint: string;
-  safNoDirectPath: string;
-  deviceLabel: string;
-}
-
-const EN_TEXT: AndroidText = {
-  addFolderSaf: "Add folder",
-  pickFileSaf: "Add file",
-  storageTitle: "Android storage & permissions",
-  storageHint: "Grant persistent access to internal folders, SD cards, or USB OTG drives. App-specific storage works without extra permissions.",
-  grantedFolders: "Granted folders",
-  noGrants: "No external folders granted yet.",
-  forget: "Remove",
-  appSettings: "App settings",
-  notifications: "Job notifications",
-  notificationsOn: "Allowed",
-  notificationsAsk: "Allow",
-  allFilesTitle: "All files access",
-  allFilesGranted: "Allowed",
-  allFilesGrant: "Grant access",
-  allFilesHint: "Enables direct browsing, opening, editing, converting, and managing .fpkg/.pkg/.exfat/.ffpkg/.ffpfs/.ffpfsc files anywhere on storage.",
-  safNoDirectPath: "This storage provider did not expose a direct path. Choose a folder on internal storage, SD card, or USB OTG.",
-  deviceLabel: "Android device",
-};
-
-const FA_TEXT: AndroidText = {
-  addFolderSaf: "افزودن پوشه",
-  pickFileSaf: "افزودن فایل",
-  storageTitle: "حافظه و مجوزهای اندروید",
-  storageHint: "برای دسترسی ماندگار به پوشه‌های حافظهٔ داخلی، کارت SD یا USB OTG، مجوز پوشه بدهید. پوشهٔ اختصاصی برنامه بدون مجوز اضافه کار می‌کند.",
-  grantedFolders: "پوشه‌های مجاز",
-  noGrants: "هنوز پوشهٔ خارجی اضافه نشده است.",
-  forget: "حذف",
-  appSettings: "تنظیمات برنامه",
-  notifications: "اعلان کارها",
-  notificationsOn: "مجاز",
-  notificationsAsk: "اجازه دادن",
-  allFilesTitle: "دسترسی به همهٔ فایل‌ها",
-  allFilesGranted: "مجاز",
-  allFilesGrant: "دادن مجوز",
-  allFilesHint: "امکان مرور، باز کردن، ویرایش، تبدیل و مدیریت مستقیم فایل‌های .fpkg / .pkg / .exfat / .ffpkg / .ffpfs / .ffpfsc در کل حافظه.",
-  safNoDirectPath: "این منبع ذخیره‌سازی مسیر مستقیم برنگرداند. پوشه‌ای از حافظهٔ داخلی، کارت SD یا USB OTG انتخاب کنید.",
-  deviceLabel: "دستگاه اندروید",
-};
-
-const AR_TEXT: AndroidText = {
-  addFolderSaf: "إضافة مجلد",
-  pickFileSaf: "إضافة ملف",
-  storageTitle: "التخزين والأذونات في أندرويد",
-  storageHint: "امنح وصولًا دائمًا إلى مجلدات التخزين الداخلي أو بطاقة SD أو USB OTG. يعمل مجلد التطبيق دون أذونات إضافية.",
-  grantedFolders: "المجلدات الممنوحة",
-  noGrants: "لم تتم إضافة مجلدات خارجية بعد.",
-  forget: "إزالة",
-  appSettings: "إعدادات التطبيق",
-  notifications: "إشعارات المهام",
-  notificationsOn: "مسموح",
-  notificationsAsk: "السماح",
-  allFilesTitle: "الوصول إلى جميع الملفات",
-  allFilesGranted: "مسموح",
-  allFilesGrant: "منح الإذن",
-  allFilesHint: "يتيح تصفح وفتح وتحرير وتحويل وإدارة ملفات .fpkg / .pkg / .exfat / .ffpkg / .ffpfs / .ffpfsc مباشرةً في كامل التخزين.",
-  safNoDirectPath: "لم يعرض مزود التخزين مسارًا مباشرًا. اختر مجلدًا على التخزين الداخلي أو بطاقة SD أو USB OTG.",
-  deviceLabel: "جهاز أندرويد",
-};
+export type AndroidText = ReturnType<typeof msg>["android"];
 
 export function androidText(): AndroidText {
-  const lang = getChoice();
-  if (lang === "fa") return FA_TEXT;
-  if (lang === "ar") return AR_TEXT;
-  return EN_TEXT;
+  return msg().android;
 }

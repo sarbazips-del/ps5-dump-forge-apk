@@ -1515,10 +1515,11 @@ body.files-dragging, body.files-dragging * { cursor: grabbing !important; user-s
 .connect-code { font: 600 34px/1.2 var(--mono); letter-spacing: 0.18em; user-select: all; unicode-bidi: isolate; }
 .pair-check { display: flex; flex-direction: column; gap: 4px; }
 .connect-ip { font-size: 15px; overflow-wrap: break-word; overflow-wrap: anywhere; user-select: all; unicode-bidi: isolate; }
-.add-form { display: flex; gap: 8px; }
-.add-form input { flex: 1 1 auto; }
+.add-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.add-form input { flex: 1 1 180px; min-width: 0; }
+.add-form input.add-port { flex: 0 1 118px; min-width: 92px; }
 .add-form button { flex: none; }
-@media (max-width: 419px) { .add-form { flex-wrap: wrap; } .add-form input { flex-basis: 100%; } }
+@media (max-width: 419px) { .add-form input { flex: 1 1 100%; } .add-form input.add-port { flex: 1 1 120px; } }
 .add-hint { margin: 6px 0 0; margin-inline-start: 14px; }
 .add-status { margin: 8px 0 0; margin-inline-start: 4px; color: var(--fg-2); }
 .note-line .spinner { width: 14px; height: 14px; margin-top: 1px; }
