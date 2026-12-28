@@ -342,7 +342,11 @@ fn forge(base: SocketAddr, port: u16, me: &Me, ports: &Ports) -> ForgeCheck {
     let flink_port = if let Some(n) = &asked {
         n.port
     } else if let Some((_, info)) = &http_me {
-        if info.port != 0 { info.port } else { ports.flink }
+        if info.port != 0 {
+            info.port
+        } else {
+            ports.flink
+        }
     } else if port == 0 || port == crate::DEFAULT_PORT {
         ports.flink
     } else {
@@ -428,7 +432,8 @@ mod tests {
 
     #[test]
     fn normalize_address_strips_qr_url() {
-        assert_eq!(normalize_address("http://10.90.70.183:8095/#connect"), "10.90.70.183:8095");
+        let qr = normalize_address("http://10.90.70.183:8095/#connect");
+        assert_eq!(qr, "10.90.70.183:8095");
         assert_eq!(normalize_address("https://10.90.70.183/"), "10.90.70.183");
         assert_eq!(normalize_address(" 10.90.70.183 "), "10.90.70.183");
     }
@@ -442,13 +447,13 @@ mod tests {
             let (mut s, _) = http.accept().unwrap();
             let mut buf = [0u8; 512];
             let _ = s.read(&mut buf);
+            let key = "b".repeat(32);
             let body = format!(
-                "{{\"device\":{{\"key_id\":\"{}\",\"port\":{closed_flink},\"listen_error\":null}}}}",
-                "b".repeat(32)
+                "{{\"device\":{{\"key_id\":\"{key}\",\"port\":{closed_flink},\"listen_error\":null}}}}"
             );
+            let len = body.len();
             let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-                body.len()
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len}\r\n\r\n{body}"
             );
             let _ = s.write_all(resp.as_bytes());
         });
