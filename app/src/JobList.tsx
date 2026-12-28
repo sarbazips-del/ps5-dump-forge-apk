@@ -101,12 +101,12 @@ function useJobMeta(source: string | null, output: string | null, disabled: bool
   return meta;
 }
 
-function fallbackCoverIcon(type: JobType): IconName {
+function fallbackCoverIcon(type: JobType, isExtract: boolean): IconName {
+  if (isExtract) return "folder-in";
   if (type === "transfer") return "transfer";
   if (type === "install") return "package";
   if (type === "check" || type === "compare") return "search";
-  if (type === "extract") return "folder-in";
-  if (type === "edit") return "pencil";
+  if (type === "edit" || type === "metadata") return "pencil";
   return "disc";
 }
 
@@ -390,7 +390,7 @@ const JobCard = memo(function JobCard(props: {
               <img className="job-cover-img" src={meta.cover} alt="" />
             ) : (
               <span className="job-cover-fallback">
-                <Icon name={fallbackCoverIcon(type)} />
+                <Icon name={fallbackCoverIcon(type, !!job.request?.extract?.length)} />
               </span>
             )}
           </div>
