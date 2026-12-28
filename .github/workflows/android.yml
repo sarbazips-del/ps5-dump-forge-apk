@@ -3,6 +3,7 @@ name: Android ARM64 Release
 on:
   push:
     branches:
+      - "main"
       - "arena/**"
       - "android/**"
     tags:

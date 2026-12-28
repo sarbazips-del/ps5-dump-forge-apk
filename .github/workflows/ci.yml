@@ -60,7 +60,16 @@ jobs:
           rustup toolchain install --no-self-update
           rustc --version
       - if: matrix.fmt
-        run: cargo fmt --all --check
+        run: |
+          if ! diff_out=$(cargo fmt --all -- --check 2>&1); then
+            python3 - <<'PY' "$diff_out"
+          import sys
+          text = sys.argv[1][:3500]
+          enc = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print(f"::error title=rustfmt-diff::{enc}")
+          PY
+            exit 1
+          fi
       # Tauri v2's Linux build deps, as the release's linux job installs them.
       - if: runner.os == 'Linux'
         run: |
