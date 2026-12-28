@@ -23,6 +23,7 @@ const pt: Messages = {
     workbench: "Bancada",
     storage: "Armazenamento",
     connect: "Conectar",
+    more: "Mais",
     disconnected: "Desconectado",
     connected: (n: number) =>
       plural(n, { one: `${num(n)} dispositivo`, many: `${num(n)} dispositivos`, other: `${num(n)} dispositivos` }),

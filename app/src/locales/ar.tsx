@@ -68,6 +68,7 @@ const ar: Messages = {
     workbench: "منضدة العمل",
     storage: "التخزين",
     connect: "الاتصال",
+    more: "المزيد",
     disconnected: "غير متصل",
     connected: (n: number) => count(n, DEVICES),
     offline: "غير متصل، جارٍ إعادة المحاولة…",

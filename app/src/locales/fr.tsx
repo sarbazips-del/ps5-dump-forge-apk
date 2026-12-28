@@ -23,6 +23,7 @@ const fr: Messages = {
     workbench: "Atelier",
     storage: "Stockage",
     connect: "Connexion",
+    more: "Plus",
     disconnected: "Déconnecté",
     connected: (n: number) => plural(n, { one: `${num(n)} appareil`, many: `${num(n)} d’appareils`, other: `${num(n)} appareils` }),
     offline: "Hors ligne, nouvelle tentative…",

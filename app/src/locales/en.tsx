@@ -24,6 +24,7 @@ const en = {
     workbench: "Workbench",
     storage: "Storage",
     connect: "Connect",
+    more: "More",
     disconnected: "Disconnected",
     connected: (n: number) => plural(n, { one: `${num(n)} device`, other: `${num(n)} devices` }),
     offline: "Offline, retrying…",

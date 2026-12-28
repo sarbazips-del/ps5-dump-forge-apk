@@ -22,6 +22,7 @@ const de: Messages = {
     workbench: "Werkbank",
     storage: "Speicher",
     connect: "Verbinden",
+    more: "Mehr",
     disconnected: "Nicht verbunden",
     connected: (n: number) => plural(n, { one: `${num(n)} Gerät`, other: `${num(n)} Geräte` }),
     offline: "Offline, neuer Versuch…",

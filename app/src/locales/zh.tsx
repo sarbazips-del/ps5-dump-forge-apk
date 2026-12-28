@@ -22,6 +22,7 @@ const zh: Messages = {
     workbench: "工作台",
     storage: "存储",
     connect: "连接",
+    more: "更多",
     disconnected: "未连接",
     connected: (n: number) => `${num(n)} 台设备`,
     offline: "已离线，正在重试…",

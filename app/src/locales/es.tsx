@@ -23,6 +23,7 @@ const es: Messages = {
     workbench: "Banco de trabajo",
     storage: "Almacenamiento",
     connect: "Conectar",
+    more: "Más",
     disconnected: "Desconectado",
     connected: (n: number) => plural(n, { one: `${num(n)} dispositivo`, many: `${num(n)} dispositivos`, other: `${num(n)} dispositivos` }),
     offline: "Sin conexión, reintentando…",

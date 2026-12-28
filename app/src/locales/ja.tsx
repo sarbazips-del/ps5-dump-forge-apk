@@ -21,6 +21,7 @@ const ja: Messages = {
     workbench: "ワークベンチ",
     storage: "ストレージ",
     connect: "接続",
+    more: "その他",
     disconnected: "未接続",
     connected: (n: number) => `${num(n)} 台`,
     offline: "オフライン、再試行中…",

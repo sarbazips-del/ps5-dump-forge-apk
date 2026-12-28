@@ -21,6 +21,7 @@ const ko: Messages = {
     workbench: "작업대",
     storage: "저장소",
     connect: "연결",
+    more: "더보기",
     disconnected: "연결 안 됨",
     connected: (n: number) => `기기 ${num(n)}대`,
     offline: "오프라인, 다시 시도 중…",

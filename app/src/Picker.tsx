@@ -486,17 +486,19 @@ function Picker({
             </p>
           )}
         </div>
-        <div className="row end pick-foot">
+        <div className={isAndroid() && dev.root === null ? "pick-foot pick-foot-glass" : "row end pick-foot"}>
           {isAndroid() && dev.root === null && (
             <button
               type="button"
+              className="pick-action pick-action-primary"
               onClick={async () => {
                 setError(null);
                 try {
                   const res = await androidPickFolder();
                   if (res.cancelled) return;
                   if (res.path && res.directAccess) {
-                    void go(res.path);
+                    if (o.directory || o.folderToo) done(res.path);
+                    else void go(res.path);
                   } else if (res.path) {
                     void go(null);
                   } else {
@@ -507,12 +509,14 @@ function Picker({
                 }
               }}
             >
-              {androidText().addFolderSaf}
+              <Icon name="folder" />
+              <span>{androidText().addFolderSaf}</span>
             </button>
           )}
           {isAndroid() && dev.root === null && !o.directory && !multiple && (
             <button
               type="button"
+              className="pick-action pick-action-accent"
               onClick={async () => {
                 setError(null);
                 try {
@@ -525,19 +529,26 @@ function Picker({
                 }
               }}
             >
-              {androidText().pickFileSaf}
+              <Icon name="file" />
+              <span>{androidText().pickFileSaf}</span>
             </button>
           )}
-          <button type="button" ref={cancel} onClick={() => done(null)}>
-            {t.cancel}
+          <button
+            type="button"
+            className={isAndroid() && dev.root === null ? "pick-action pick-action-cancel" : undefined}
+            ref={cancel}
+            onClick={() => done(null)}
+          >
+            {isAndroid() && dev.root === null && <Icon name="x" />}
+            <span>{t.cancel}</span>
           </button>
           {multiple && (
             <button type="button" className="primary" disabled={chosen.length === 0 || pending} onClick={() => give(chosen)}>
               {t.chooseFiles(chosen.length)}
             </button>
           )}
-          {/* A NAS tab's root lists shares or exports (not a folder), but an FTP server's is its root folder. */}
-          {(o.directory || o.folderToo) && (
+          {/* On Android local picker, "Add folder" replaces the separate "Choose folder" button. */}
+          {(o.directory || o.folderToo) && !(isAndroid() && dev.root === null) && (
             <button
               type="button"
               className="primary"

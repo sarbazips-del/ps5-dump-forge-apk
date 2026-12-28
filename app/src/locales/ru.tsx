@@ -22,6 +22,7 @@ const ru: Messages = {
     workbench: "Мастерская",
     storage: "Хранилище",
     connect: "Связь",
+    more: "Ещё",
     disconnected: "Не подключено",
     connected: (n: number) => plural(n, { one: `${num(n)} устройство`, few: `${num(n)} устройства`, many: `${num(n)} устройств`, other: `${num(n)} устройства` }),
     offline: "Нет связи, повтор…",

@@ -4,7 +4,7 @@
 // - RTL/LTR-aware slide-out drawer holding ALL tabs (including those 4) with real edge-swipe physics,
 //   scrim dismiss, Escape close, Android Back button (history popstate) close, and independent scroll.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { APP_NAME } from "./api";
 import logo from "./assets/logo.png";
@@ -384,24 +384,44 @@ export function MobileNav<T extends string>(props: {
         </div>
       </header>
 
-      {/* Fixed frosted-glass bottom navigation bar with EXACTLY the 4 primary sections. */}
+      {/* Fixed frosted-glass bottom navigation bar: 4 primary tabs + "More" drawer trigger between Workbench and Settings. */}
       <nav className="mobile-bottom-nav" aria-label={t.screens}>
-        {bottomItems.map((it) => {
+        {bottomItems.map((it, idx) => {
           const on = it.id === props.value;
+          const insertMoreHere = idx === bottomItems.length - 1 && bottomItems.length === 4;
+          const inMoreGroup = moreDrawerItems.some((m) => m.id === props.value);
           return (
-            <button
-              key={it.id}
-              type="button"
-              className={`mobile-bottom-item${on ? " active" : ""}`}
-              aria-current={on ? "page" : undefined}
-              onClick={() => selectTab(it.id, false)}
-            >
-              <span className="mobile-bottom-icon">
-                <Icon name={it.icon} />
-                {it.badge}
-              </span>
-              <span className="mobile-bottom-label">{it.label}</span>
-            </button>
+            <Fragment key={it.id}>
+              {insertMoreHere && (
+                <button
+                  type="button"
+                  className={`mobile-bottom-item mobile-bottom-more${open || inMoreGroup ? " active" : ""}`}
+                  aria-expanded={open}
+                  aria-controls="mobile-drawer"
+                  onClick={() => setOpenSafe(!open)}
+                >
+                  <span className="mobile-bottom-icon">
+                    <Icon name={open ? "x" : "grid"} />
+                    {!open && inMoreGroup && (
+                      <span className="mobile-nav-unseen mobile-more-dot" aria-hidden="true" />
+                    )}
+                  </span>
+                  <span className="mobile-bottom-label">{t.more}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className={`mobile-bottom-item${on ? " active" : ""}`}
+                aria-current={on ? "page" : undefined}
+                onClick={() => selectTab(it.id, false)}
+              >
+                <span className="mobile-bottom-icon">
+                  <Icon name={it.icon} />
+                  {it.badge}
+                </span>
+                <span className="mobile-bottom-label">{it.label}</span>
+              </button>
+            </Fragment>
           );
         })}
       </nav>

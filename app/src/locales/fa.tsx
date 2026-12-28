@@ -41,6 +41,7 @@ const fa: Messages = {
     workbench: "میز کار",
     storage: "ذخیره‌سازی",
     connect: "اتصال",
+    more: "بیشتر",
     disconnected: "قطع اتصال",
     connected: (n) => count(n, "دستگاه"),
     offline: "آفلاین، در حال تلاش مجدد…",
