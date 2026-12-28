@@ -1612,7 +1612,8 @@ html, body, #root, .app {
 }
 @media (max-width: 699px) {
   .content {
-    padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+    padding-top: calc(58px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   }
   .rail, html.rail-collapsed .rail {
     bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
