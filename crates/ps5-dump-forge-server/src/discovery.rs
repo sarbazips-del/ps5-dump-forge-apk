@@ -554,11 +554,7 @@ fn broadcast_targets() -> io::Result<Vec<SocketAddrV4>> {
 fn subnet_hosts(ip: Ipv4Addr, mask: u32, port: u16) -> Vec<SocketAddrV4> {
     let ip_u32 = u32::from(ip);
     // Clamp wide masks (/8, /16) to the local /24 so a scan sends at most 253 tiny datagrams.
-    let effective = if mask.count_ones() < 24 {
-        0xFFFF_FF00u32
-    } else {
-        mask
-    };
+    let effective = if mask.count_ones() < 24 { 0xFFFF_FF00u32 } else { mask };
     let net = ip_u32 & effective;
     let bcast = net | !effective;
     let mut out = Vec::new();

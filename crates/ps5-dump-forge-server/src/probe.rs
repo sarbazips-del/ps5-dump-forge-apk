@@ -292,8 +292,8 @@ fn probe_http_state(base: SocketAddr, http_port: u16) -> Option<HttpConnectDevic
             .or_else(|| text.split_once("\n\n"))
             .map(|(_, b)| b.trim())
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "no body"))?;
-        let state: HttpConnectState = serde_json::from_str(body)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let state: HttpConnectState =
+            serde_json::from_str(body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         Ok(state.device)
     })
     .ok()
@@ -342,11 +342,7 @@ fn forge(base: SocketAddr, port: u16, me: &Me, ports: &Ports) -> ForgeCheck {
     let flink_port = if let Some(n) = &asked {
         n.port
     } else if let Some((_, info)) = &http_me {
-        if info.port != 0 {
-            info.port
-        } else {
-            ports.flink
-        }
+        if info.port != 0 { info.port } else { ports.flink }
     } else if port == 0 || port == crate::DEFAULT_PORT {
         ports.flink
     } else {
@@ -432,14 +428,8 @@ mod tests {
 
     #[test]
     fn normalize_address_strips_qr_url() {
-        assert_eq!(
-            normalize_address("http://10.90.70.183:8095/#connect"),
-            "10.90.70.183:8095"
-        );
-        assert_eq!(
-            normalize_address("https://10.90.70.183/"),
-            "10.90.70.183"
-        );
+        assert_eq!(normalize_address("http://10.90.70.183:8095/#connect"), "10.90.70.183:8095");
+        assert_eq!(normalize_address("https://10.90.70.183/"), "10.90.70.183");
         assert_eq!(normalize_address(" 10.90.70.183 "), "10.90.70.183");
     }
 
