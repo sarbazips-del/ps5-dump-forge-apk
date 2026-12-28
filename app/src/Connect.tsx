@@ -266,7 +266,7 @@ export function Connect(props: { onTransfer: (root?: string) => void }) {
   const inst = useMessages().install;
   // The packages picked here join the Install screen's queue for this PS5.
   const installOn = async (d: ConnectDevice) => {
-    const paths = await pickFiles({ directory: false, title: inst.pickTitle, extensions: ["pkg"] }).catch(() => null);
+    const paths = await pickFiles({ directory: false, title: inst.pickTitle, extensions: ["pkg", "fpkg"] }).catch(() => null);
     if (paths?.length) queueInstall(paths.map((path) => ({ path })), d.key_id);
   };
   const rows: ReactNode[] = [];

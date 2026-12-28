@@ -54,6 +54,7 @@
     "allow-android-forget-saf-uri",
     "allow-android-open-app-settings",
     "allow-android-request-notifications",
+    "allow-android-request-all-files",
     "allow-diag-read-logs",
     "allow-diag-write-event",
     "allow-diag-clear-logs",

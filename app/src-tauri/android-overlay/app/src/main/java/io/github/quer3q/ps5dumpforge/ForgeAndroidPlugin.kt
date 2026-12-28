@@ -10,8 +10,10 @@ import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.system.Os
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.core.app.ActivityCompat
@@ -34,6 +36,7 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         private const val PREFS_NAME = "forge_saf_grants"
         private const val KEY_GRANTS = "grants_json"
         private const val REQ_NOTIFICATIONS = 4102
+        private const val REQ_LEGACY_STORAGE = 4103
         // Reuses detached seekable FDs per content URI to avoid leaking duplicate FDs on re-pick.
         private val detachedFds = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
@@ -95,9 +98,49 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         ret.put("removableVolumes", removableVolumePaths())
         ret.put("safGrants", loadGrantsJs())
         ret.put("notificationsGranted", hasNotificationPermission())
+        ret.put("allFilesGranted", hasAllFilesAccess())
         ret.put("apiLevel", Build.VERSION.SDK_INT)
         ret.put("deviceModel", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
         invoke.resolve(ret)
+    }
+
+    @Command
+    fun requestAllFilesAccess(invoke: Invoke) {
+        if (hasAllFilesAccess()) {
+            invoke.resolve(JSObject().put("granted", true).put("opened", false))
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            val pkgUri = Uri.parse("package:${activity.packageName}")
+            val candidates = listOf(
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkgUri),
+                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
+            )
+            var opened = false
+            for (intent in candidates) {
+                try {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    activity.startActivity(intent)
+                    opened = true
+                    ForgeCrashLogger.log("perm", "INFO", "Opened All Files Access settings: ${intent.action}")
+                    break
+                } catch (e: Exception) {
+                    ForgeCrashLogger.logThrowable("perm", "Intent ${intent.action} failed", e)
+                }
+            }
+            invoke.resolve(JSObject().put("granted", hasAllFilesAccess()).put("opened", opened))
+        } else {
+            ActivityCompat.requestPermissions(
+                activity,
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ),
+                REQ_LEGACY_STORAGE
+            )
+            invoke.resolve(JSObject().put("granted", hasAllFilesAccess()).put("opened", true))
+        }
     }
 
     @Command
@@ -195,7 +238,7 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: SecurityException) {
             // Provider did not grant persistable permission; temporary grant still applies.
         }
-        val resolvedPath = resolveDocumentUriPath(uri)
+        val resolvedPath = resolveDocumentUriPath(uri) ?: queryDataColumn(uri)
         val displayName = queryDisplayName(uri) ?: resolvedPath?.substringAfterLast('/') ?: "file"
         val size = queryFileSize(uri)
         var finalPath = resolvedPath
@@ -203,24 +246,45 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         if (finalPath == null || !File(finalPath).canRead()) {
             // Open a seekable ParcelFileDescriptor so Rust can stream/seek large files without copying into RAM.
             val uriKey = uri.toString()
+            val fd: Int
             val cachedFd = detachedFds[uriKey]
             if (cachedFd != null && File("/proc/self/fd/$cachedFd").canRead()) {
-                finalPath = "/proc/self/fd/$cachedFd"
-                isFd = true
+                fd = cachedFd
             } else {
                 try {
                     val pfd = activity.contentResolver.openFileDescriptor(uri, "r")
-                    if (pfd != null) {
-                        val fd = pfd.detachFd()
-                        detachedFds[uriKey] = fd
-                        finalPath = "/proc/self/fd/$fd"
-                        isFd = true
+                    if (pfd == null) {
+                        invoke.reject("Cannot open selected file via SAF")
+                        return
                     }
+                    fd = pfd.detachFd()
+                    detachedFds[uriKey] = fd
                 } catch (e: Exception) {
+                    ForgeCrashLogger.logThrowable("saf", "openFileDescriptor failed for $uriKey", e)
                     invoke.reject("Cannot read selected file via SAF: ${e.message}")
                     return
                 }
             }
+            // Prefer the kernel symlink target if it resolves to a real readable file path (preserves name & extension).
+            val target = try {
+                Os.readlink("/proc/self/fd/$fd")
+            } catch (_: Exception) {
+                ""
+            }
+            if (target.startsWith("/") && !target.startsWith("/proc/") && File(target).canRead()) {
+                finalPath = target
+                isFd = false
+                ForgeCrashLogger.log("saf", "INFO", "Resolved SAF fd to real path: $target")
+            } else {
+                // Expose a named symlink preserving the original filename & extension (e.g. .fpkg/.pkg/.exfat)
+                // so zero bytes are copied AND Rust recognizes the file format immediately.
+                val linkPath = makeNamedFdLink(fd, displayName)
+                finalPath = linkPath ?: "/proc/self/fd/$fd"
+                isFd = true
+                ForgeCrashLogger.log("saf", "INFO", "Exposed SAF fd via named link: $finalPath (name=$displayName)")
+            }
+        } else {
+            ForgeCrashLogger.log("saf", "INFO", "Resolved SAF URI directly: $finalPath")
         }
         val ret = JSObject()
         ret.put("cancelled", false)
@@ -230,6 +294,31 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         ret.put("size", size)
         ret.put("isFd", isFd)
         invoke.resolve(ret)
+    }
+
+    private fun makeNamedFdLink(fd: Int, displayName: String): String? {
+        return try {
+            val safeName = displayName.replace(Regex("[/\\\\\\x00]"), "_").ifBlank { "source_file" }
+            val dir = File(activity.cacheDir, "saf-links").apply { mkdirs() }
+            val link = File(dir, safeName)
+            if (link.exists() || isSymlink(link)) {
+                link.delete()
+            }
+            Os.symlink("/proc/self/fd/$fd", link.absolutePath)
+            link.absolutePath
+        } catch (e: Exception) {
+            ForgeCrashLogger.logThrowable("saf", "Failed to create named symlink for fd=$fd ($displayName)", e)
+            null
+        }
+    }
+
+    private fun isSymlink(file: File): Boolean {
+        return try {
+            val st = Os.lstat(file.absolutePath)
+            (st.st_mode and 0xF000) == 0xA000
+        } catch (_: Exception) {
+            false
+        }
     }
 
     @Command
@@ -391,6 +480,21 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(JSObject().put("ok", true))
     }
 
+    private fun hasAllFilesAccess(): Boolean {
+        return if (Build.VERSION.SDK_INT >= 30) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(
+                activity,
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(
+                    activity,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
     private fun hasNotificationPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= 33) {
             ContextCompat.checkSelfPermission(
@@ -468,10 +572,66 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
             }
             return if (rel.isEmpty()) base else "$base/$rel"
         }
-        if (authority == "com.android.providers.downloads.documents" && docId.startsWith("raw:")) {
-            return docId.removePrefix("raw:")
+        if (authority == "com.android.providers.downloads.documents") {
+            if (docId.startsWith("raw:")) {
+                return docId.removePrefix("raw:")
+            }
+            val numId = when {
+                docId.startsWith("msf:") -> docId.removePrefix("msf:").toLongOrNull()
+                else -> docId.toLongOrNull()
+            }
+            if (numId != null && Build.VERSION.SDK_INT >= 29) {
+                val dlUri = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, numId.toString())
+                queryDataColumn(dlUri)?.let { return it }
+            }
+            if (numId != null) {
+                val legacyUri = Uri.parse("content://downloads/public_downloads/$numId")
+                queryDataColumn(legacyUri)?.let { return it }
+            }
+        }
+        if (authority == "com.android.providers.media.documents") {
+            val parts = docId.split(":", limit = 2)
+            if (parts.size == 2) {
+                val baseUri = when (parts[0]) {
+                    "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                    else -> MediaStore.Files.getContentUri("external")
+                }
+                val id = parts[1]
+                try {
+                    activity.contentResolver.query(
+                        baseUri,
+                        arrayOf(MediaStore.MediaColumns.DATA),
+                        "_id=?",
+                        arrayOf(id),
+                        null
+                    )?.use { c ->
+                        if (c.moveToFirst()) {
+                            val path = c.getString(0)
+                            if (!path.isNullOrBlank()) return path
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
         }
         return null
+    }
+
+    private fun queryDataColumn(uri: Uri): String? {
+        return try {
+            activity.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val path = c.getString(0)
+                    if (!path.isNullOrBlank()) path else null
+                } else {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun findVolumePath(uuid: String): String? {

@@ -21,7 +21,7 @@ function Body({ ctx, state, set }: { ctx: BuildCtx; state: State; set: (p: Parti
   const t = m.build;
   const picked = useRef<string | null>(null);
   const choose = async () => {
-    const path = await pick({ directory: false, title: t.ps4UpdatePickTitle, extensions: ["pkg"], start: dirname(state.update ?? ctx.source!) });
+    const path = await pick({ directory: false, title: t.ps4UpdatePickTitle, extensions: ["pkg", "fpkg"], start: dirname(state.update ?? ctx.source!) });
     if (path === null) return;
     picked.current = path;
     set({ update: path, info: null, error: null });

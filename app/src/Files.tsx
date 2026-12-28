@@ -774,7 +774,8 @@ function Explorer(props: {
                   const mine = i === atState ? 0 : -1;
                   const changeable = !roots && !e.link && !e.mounted;
                   const source = !roots && !e.link && (e.dir || sourceKind(e.name) !== null);
-                  const pkg = (platform === "ps5" || !!device?.ps5) && !roots && !e.link && !e.dir && extOf(e.name) === "pkg";
+                  const ext = extOf(e.name);
+                  const pkg = (platform === "ps5" || !!device?.ps5) && !roots && !e.link && !e.dir && (ext === "pkg" || ext === "fpkg");
                   const editing = renaming === e.path;
                   // The row being changed keeps focus on its button (aria-disabled); the others' lock.
                   const acted = busy?.path === e.path;

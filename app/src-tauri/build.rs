@@ -51,6 +51,7 @@ const COMMANDS: &[&str] = &[
     "android_forget_saf_uri",
     "android_open_app_settings",
     "android_request_notifications",
+    "android_request_all_files",
     "diag_read_logs",
     "diag_write_event",
     "diag_clear_logs",

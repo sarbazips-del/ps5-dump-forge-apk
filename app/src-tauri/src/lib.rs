@@ -1423,6 +1423,19 @@ async fn android_request_notifications(app: AppHandle) -> Result<serde_json::Val
 }
 
 #[tauri::command]
+async fn android_request_all_files(app: AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        blocking(app, |app, _| android::request_all_files(app)).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(serde_json::json!({ "granted": true, "opened": false }))
+    }
+}
+
+#[tauri::command]
 async fn diag_read_logs(app: AppHandle) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "android")]
     {
@@ -1708,6 +1721,7 @@ pub fn run() {
             android_forget_saf_uri,
             android_open_app_settings,
             android_request_notifications,
+            android_request_all_files,
             diag_read_logs,
             diag_write_event,
             diag_clear_logs,

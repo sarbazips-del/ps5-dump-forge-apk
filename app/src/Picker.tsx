@@ -121,7 +121,7 @@ function shows(o: PickOptions, e: Entry): boolean {
 const MAX_ROWS = 2000;
 const UP = "\u0000up";
 
-const IMAGES = ["exfat", "ffpkg", "ffpfs", "ffpfsc", "pkg"];
+const IMAGES = ["exfat", "ffpkg", "ffpfs", "ffpfsc", "pkg", "fpkg"];
 /** common.tsx's ARCHIVE_EXTENSIONS. */
 const ARCHIVES = ["7z", "rar", "001", "z01"];
 const ext = (name: string) => name.slice(name.lastIndexOf(".") + 1).toLowerCase();

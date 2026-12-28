@@ -224,7 +224,7 @@ export function FormatPicker<F extends Format>(props: {
   );
 }
 
-export const IMAGE_EXTENSIONS = ["exfat", "ffpkg", "ffpfs", "ffpfsc", "pkg"];
+export const IMAGE_EXTENSIONS = ["exfat", "ffpkg", "ffpfs", "ffpfsc", "pkg", "fpkg"];
 
 /** Also a multi-part archive's first part (`.7z.001`, `.zip.001`; `.z01` so core can name the part to choose). */
 export const ARCHIVE_EXTENSIONS = ["zip", "7z", "rar", "001", "z01"];

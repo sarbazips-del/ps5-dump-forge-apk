@@ -291,18 +291,14 @@ echo "All required JNI symbols verified!"
 
 echo "--- Merged AndroidManifest.xml verification ---"
 MANIFEST_XML=$("${AAPT2}" dump xmltree "${OUT_APK}" --file AndroidManifest.xml)
-for REQ_ENTRY in "ForgeApplication" "MainActivity" "CrashActivity" "ForgeJobService"; do
+for REQ_ENTRY in "ForgeApplication" "MainActivity" "CrashActivity" "ForgeJobService" "MANAGE_EXTERNAL_STORAGE"; do
   if ! echo "${MANIFEST_XML}" | grep -q "${REQ_ENTRY}"; then
     echo "::error::Missing ${REQ_ENTRY} in merged AndroidManifest.xml"
     exit 1
   fi
 done
-if echo "${MANIFEST_XML}" | grep -q "MANAGE_EXTERNAL_STORAGE"; then
-  echo "::error::Forbidden MANAGE_EXTERNAL_STORAGE found in merged AndroidManifest.xml!"
-  exit 1
-fi
 APP_CLASS_LINE=$(echo "${MANIFEST_XML}" | grep -m1 'android:name.*ForgeApplication' || true)
-echo "::notice title=Manifest Verified::ForgeApplication MainActivity CrashActivity ForgeJobService present (${APP_CLASS_LINE})"
+echo "::notice title=Manifest Verified::ForgeApplication MainActivity CrashActivity ForgeJobService MANAGE_EXTERNAL_STORAGE present"
 
 echo "--- Generated MainActivity.kt check ---"
 MAIN_KT=$(find app/src-tauri/gen/android/app/src/main/java -name "MainActivity.kt" | head -n1 || true)

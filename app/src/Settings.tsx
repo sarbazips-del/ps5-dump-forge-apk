@@ -12,6 +12,7 @@ import {
   isAndroid,
   type AndroidStorageInfo,
 } from "./android";
+import { AndroidPermissionModal } from "./AndroidPermissionModal";
 import {
   diagClearLogs,
   diagReadLogs,
@@ -193,6 +194,7 @@ export function Settings(props: { shown: boolean }) {
 function AndroidCard(props: { shown: boolean }) {
   const [info, setInfo] = useState<AndroidStorageInfo | null>(null);
   const [busy, setBusy] = useState(false);
+  const [permModal, setPermModal] = useState(false);
   const onAndroid = isAndroid();
   const refresh = () => {
     if (!onAndroid) return;
@@ -244,6 +246,21 @@ function AndroidCard(props: { shown: boolean }) {
       )}
       <div className="settings-row">
         <div className="settings-text">
+          <span className="settings-label">{at.allFilesTitle}</span>
+          <span className="muted hint">{at.allFilesHint}</span>
+        </div>
+        <div className="settings-buttons">
+          <button
+            type="button"
+            className={info?.allFilesGranted ? "small" : "small primary"}
+            onClick={() => setPermModal(true)}
+          >
+            {info?.allFilesGranted ? at.allFilesGranted : at.allFilesGrant}
+          </button>
+        </div>
+      </div>
+      <div className="settings-row">
+        <div className="settings-text">
           <span className="settings-label">{at.notifications}</span>
         </div>
         <div className="settings-buttons">
@@ -252,6 +269,15 @@ function AndroidCard(props: { shown: boolean }) {
           </button>
         </div>
       </div>
+      {permModal && (
+        <AndroidPermissionModal
+          forceOpen
+          onClose={() => {
+            setPermModal(false);
+            refresh();
+          }}
+        />
+      )}
       <div className="settings-row">
         <div className="settings-text">
           <span className="settings-label">{at.grantedFolders}</span>

@@ -19,6 +19,7 @@ export interface AndroidStorageInfo {
   removableVolumes: string[];
   safGrants: SafGrant[];
   notificationsGranted: boolean;
+  allFilesGranted?: boolean;
   apiLevel: number;
   deviceModel: string;
 }
@@ -87,6 +88,17 @@ export async function androidRequestNotifications(): Promise<boolean> {
   }
 }
 
+export async function androidRequestAllFiles(): Promise<{ granted: boolean; opened: boolean }> {
+  try {
+    const r = await transport.call<{ granted?: boolean; opened?: boolean } | null>(
+      "android_request_all_files",
+    );
+    return { granted: r?.granted === true, opened: r?.opened === true };
+  } catch {
+    return { granted: false, opened: false };
+  }
+}
+
 export interface AndroidText {
   addFolderSaf: string;
   pickFileSaf: string;
@@ -99,6 +111,10 @@ export interface AndroidText {
   notifications: string;
   notificationsOn: string;
   notificationsAsk: string;
+  allFilesTitle: string;
+  allFilesGranted: string;
+  allFilesGrant: string;
+  allFilesHint: string;
   safNoDirectPath: string;
   deviceLabel: string;
 }
@@ -115,6 +131,10 @@ const EN_TEXT: AndroidText = {
   notifications: "Job notifications",
   notificationsOn: "Allowed",
   notificationsAsk: "Allow",
+  allFilesTitle: "All files access",
+  allFilesGranted: "Allowed",
+  allFilesGrant: "Grant access",
+  allFilesHint: "Enables direct browsing, opening, editing, converting, and managing .fpkg/.pkg/.exfat/.ffpkg/.ffpfs/.ffpfsc files anywhere on storage.",
   safNoDirectPath: "This document provider did not expose a direct path. Choose a folder on internal storage, SD card, or USB OTG.",
   deviceLabel: "Android device",
 };
@@ -131,6 +151,10 @@ const FA_TEXT: AndroidText = {
   notifications: "اعلان کارها",
   notificationsOn: "مجاز",
   notificationsAsk: "اجازه دادن",
+  allFilesTitle: "دسترسی به همهٔ فایل‌ها",
+  allFilesGranted: "مجاز",
+  allFilesGrant: "دادن مجوز",
+  allFilesHint: "امکان مرور، باز کردن، ویرایش، تبدیل و مدیریت مستقیم فایل‌های .fpkg / .pkg / .exfat / .ffpkg / .ffpfs / .ffpfsc در کل حافظه.",
   safNoDirectPath: "این ارائه‌دهندهٔ سند مسیر مستقیم برنگرداند. پوشه‌ای از حافظه داخلی، کارت SD یا USB OTG انتخاب کنید.",
   deviceLabel: "دستگاه اندروید",
 };
@@ -147,6 +171,10 @@ const AR_TEXT: AndroidText = {
   notifications: "إشعارات المهام",
   notificationsOn: "مسموح",
   notificationsAsk: "السماح",
+  allFilesTitle: "الوصول إلى جميع الملفات",
+  allFilesGranted: "مسموح",
+  allFilesGrant: "منح الإذن",
+  allFilesHint: "يتيح تصفح وفتح وتحرير وتحويل وإدارة ملفات .fpkg / .pkg / .exfat / .ffpkg / .ffpfs / .ffpfsc مباشرةً في كامل التخزين.",
   safNoDirectPath: "لم يعرض مزود المستندات مسارًا مباشرًا. اختر مجلدًا على التخزين الداخلي أو بطاقة SD أو USB OTG.",
   deviceLabel: "جهاز أندرويد",
 };

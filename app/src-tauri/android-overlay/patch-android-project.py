@@ -65,6 +65,7 @@ def patch_manifest(manifest_path: Path) -> None:
         ("android.permission.POST_NOTIFICATIONS", None),
         ("android.permission.READ_EXTERNAL_STORAGE", "32"),
         ("android.permission.WRITE_EXTERNAL_STORAGE", "29"),
+        ("android.permission.MANAGE_EXTERNAL_STORAGE", None),
     ]
     for perm_name, max_sdk in wanted_perms:
         if perm_name in existing_perms:
@@ -72,12 +73,9 @@ def patch_manifest(manifest_path: Path) -> None:
         el = ET.Element("uses-permission", {a("name"): perm_name})
         if max_sdk is not None:
             el.attrib[a("maxSdkVersion")] = max_sdk
+        if perm_name == "android.permission.MANAGE_EXTERNAL_STORAGE":
+            el.attrib[f"{{{TOOLS_NS}}}ignore"] = "ScopedStorage"
         root.insert(0, el)
-
-    # Ensure MANAGE_EXTERNAL_STORAGE is never declared.
-    for el in list(root.findall("uses-permission")):
-        if el.attrib.get(a("name")) == "android.permission.MANAGE_EXTERNAL_STORAGE":
-            root.remove(el)
 
     app_el = root.find("application")
     if app_el is None:

@@ -117,6 +117,10 @@ pub(crate) fn request_notifications(app: &AppHandle) -> Result<Value, String> {
     call(app, "requestNotifications", json!({}))
 }
 
+pub(crate) fn request_all_files(app: &AppHandle) -> Result<Value, String> {
+    call(app, "requestAllFilesAccess", json!({}))
+}
+
 pub(crate) fn open_url(app: &AppHandle, url: &str) -> Result<(), String> {
     call(app, "openUrl", json!({ "url": url })).map(|_| ())
 }
