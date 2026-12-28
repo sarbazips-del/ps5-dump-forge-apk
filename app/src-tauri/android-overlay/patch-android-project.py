@@ -2,8 +2,8 @@
 """
 Applies PS5 Dump Forge's Android overlay onto `app/src-tauri/gen/android`.
 Idempotent: safe to re-run after `tauri android init`.
-Enforces ARM64-only (arm64-v8a), Release configuration, SAF/storage permissions
-(without MANAGE_EXTERNAL_STORAGE), LAN cleartext config, and ForgeJobService.
+Enforces ARM64-only (arm64-v8a), Release configuration, SAF + MANAGE_EXTERNAL_STORAGE
+permissions, LAN cleartext config, and ForgeJobService.
 """
 
 from __future__ import annotations

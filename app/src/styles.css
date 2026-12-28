@@ -433,50 +433,129 @@ html.rail-collapsed .rail-toggle .icon { transform: rotate(180deg); }
 .rail .rail-label > .count:not(.unseen) ~ .unseen { margin-inline-start: 0; }
 /* Connect's state on the Connect item: only on the phone bar (the foot's status is hidden there). */
 .conn-badge { display: none; }
-/* Phones: the rail becomes a bottom bar of icons fitting 320px; the offline tag and Stop float above its end. */
+/* Phones: floating minimalist frosted-glass bottom dock with exact icons and labels underneath; scrollable across all 8 tabs. */
 @media (max-width: 699px) {
   .app, .shell { height: auto; }
   .shell { display: block; }
-  .content { height: auto; overflow: visible; padding-bottom: 124px; }
+  .content { height: auto; overflow: visible; padding-bottom: 132px; }
   main { padding: var(--space-3) var(--space-3) var(--space-5); }
   .rail, html.rail-collapsed .rail {
     position: fixed; left: var(--space-2); right: var(--space-2); bottom: var(--space-2); top: auto;
-    width: auto; height: 60px; margin: 0; flex-direction: row; align-items: center; gap: var(--space-1);
-    padding: 0 var(--space-2); overflow: visible; box-shadow: var(--shadow);
+    width: auto; height: 68px; margin: 0; flex-direction: row; align-items: center; gap: 0;
+    padding: 0 6px; border-radius: 22px; overflow: visible;
+    background: rgba(17, 24, 39, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    -webkit-backdrop-filter: blur(22px) saturate(145%);
+    backdrop-filter: blur(22px) saturate(145%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
+  html[data-theme="light"] .rail, html[data-theme="light"].rail-collapsed .rail {
+    background: rgba(250, 252, 255, 0.78);
+    border-color: rgba(15, 23, 42, 0.10);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 10px 26px rgba(15, 23, 42, 0.16);
   }
   .rail-head { display: none; }
-  .rail-nav { flex: 1 1 auto; flex-direction: row; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .rail-nav {
+    flex: 1 1 auto; flex-direction: row; align-items: center; gap: 4px;
+    min-width: 0; height: 100%; padding: 0 2px;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+  }
   .rail-nav::-webkit-scrollbar { display: none; }
   .rail-foot {
-    position: fixed; bottom: 76px; right: var(--space-2); z-index: 5;
+    position: fixed; bottom: 84px; right: var(--space-2); z-index: 5;
     flex-direction: row; align-items: center; gap: var(--space-2); margin: 0; padding: 0; border: 0;
   }
   [dir="rtl"] .rail-foot { right: auto; left: var(--space-2); }
   .rail-foot > .conn-status, .rail-foot > .gh-link { display: none; }
   .rail-foot > .tag, html.rail-collapsed .rail-foot > .tag { display: inline-flex; margin: 0; box-shadow: var(--shadow); }
   .rail .rail-item, html.rail-collapsed .rail .rail-item {
-    flex: 1 1 0; justify-content: center; gap: 0; padding: 0; height: 44px; min-width: 34px;
+    position: relative; flex: 1 0 auto; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3px; width: auto; min-width: 58px; height: 54px; padding: 5px 10px 7px;
+    border: 1px solid transparent; border-radius: 16px;
+    background: transparent; color: var(--fg-2); text-align: center;
+    transition: background var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+  }
+  .rail .rail-item .icon { width: 20px; height: 20px; flex: none; opacity: 0.88; }
+  .rail .rail-item:hover:not(:disabled, [aria-disabled="true"]) {
+    background: rgba(255, 255, 255, 0.06);
+  }
+  html[data-theme="light"] .rail .rail-item:hover:not(:disabled, [aria-disabled="true"]) {
+    background: rgba(15, 23, 42, 0.05);
+  }
+  .rail .rail-item[aria-selected="true"] {
+    background: rgba(110, 168, 255, 0.16);
+    border-color: rgba(110, 168, 255, 0.34);
+    color: var(--ink); font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  html[data-theme="light"] .rail .rail-item[aria-selected="true"] {
+    background: var(--accent-soft);
+    border-color: rgba(28, 86, 196, 0.25);
+  }
+  .rail .rail-item[aria-selected="true"] .icon {
+    color: var(--accent); opacity: 1;
+  }
+  .rail .rail-item[aria-selected="true"]::after {
+    content: ""; position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
+    width: 18px; height: 2.5px; border-radius: 999px; background: var(--accent);
   }
   .rail .rail-foot > .rail-item, html.rail-collapsed .rail .rail-foot > .rail-item {
-    flex: none; width: 40px; height: 40px; background: var(--rail); box-shadow: var(--shadow);
+    flex: none; flex-direction: row; width: 40px; min-width: 40px; height: 40px; padding: 0; gap: 0;
+    border-radius: 999px; background: rgba(17, 24, 39, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    box-shadow: var(--shadow);
   }
+  html[data-theme="light"] .rail .rail-foot > .rail-item,
+  html[data-theme="light"].rail-collapsed .rail .rail-foot > .rail-item {
+    background: rgba(250, 252, 255, 0.85);
+    border-color: rgba(15, 23, 42, 0.10);
+  }
+  .rail .rail-foot > .rail-item .rail-label { display: none; }
+  .rail .rail-foot > .rail-item[aria-selected="true"]::after { display: none; }
   .conn-badge {
-    display: block; position: absolute; top: 8px; left: calc(50% + 6px);
-    width: 8px; height: 8px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 2px var(--rail);
+    display: block; position: absolute; top: 6px; left: calc(50% + 7px);
+    width: 8px; height: 8px; border-radius: 50%; background: var(--muted);
+    box-shadow: 0 0 0 2px rgba(17, 24, 39, 0.85);
   }
-  [dir="rtl"] .conn-badge { left: auto; right: calc(50% + 6px); }
+  html[data-theme="light"] .conn-badge { box-shadow: 0 0 0 2px rgba(250, 252, 255, 0.92); }
+  [dir="rtl"] .conn-badge { left: auto; right: calc(50% + 7px); }
   .conn-badge.on { background: var(--ok); }
-  .rail-label, html.rail-collapsed .rail-label { flex: 0 0 0; width: 0; font-size: 0; overflow: visible; }
+  .rail-label, html.rail-collapsed .rail-label {
+    display: block; flex: none; width: auto;
+    font-size: 10px; line-height: 1.2; font-weight: inherit;
+    overflow: visible; white-space: nowrap;
+  }
   .rail-label > :not(.count) {
     position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
   }
   .rail-label > .count, html.rail-collapsed .rail-label > .count {
-    position: absolute; top: 6px; right: calc(50% - 16px);
-    min-width: 0; width: 9px; height: 9px; padding: 0; font-size: 0;
-    background: var(--accent); box-shadow: 0 0 0 2px var(--rail);
+    position: absolute; top: 4px; right: calc(50% - 19px);
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px;
+    font-size: 9.5px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
+    background: var(--ok); color: #051a0c;
+    box-shadow: 0 0 0 2px rgba(17, 24, 39, 0.85);
   }
-  html[dir="rtl"] .rail-label > .count, html[dir="rtl"].rail-collapsed .rail-label > .count { right: auto; left: calc(50% - 16px); }
+  .rail-label > .count.unseen, html.rail-collapsed .rail-label > .count.unseen {
+    min-width: 0; width: 8px; height: 8px; padding: 0; top: 6px; right: calc(50% - 15px);
+    font-size: 0; background: var(--ok);
+  }
+  .rail-label > .count.unseen.failed, html.rail-collapsed .rail-label > .count.unseen.failed {
+    background: var(--danger);
+  }
+  html[data-theme="light"] .rail-label > .count,
+  html[data-theme="light"].rail-collapsed .rail-label > .count {
+    box-shadow: 0 0 0 2px rgba(250, 252, 255, 0.92);
+  }
+  html[dir="rtl"] .rail-label > .count, html[dir="rtl"].rail-collapsed .rail-label > .count {
+    right: auto; left: calc(50% - 19px);
+  }
+  html[dir="rtl"] .rail-label > .count.unseen, html[dir="rtl"].rail-collapsed .rail-label > .count.unseen {
+    right: auto; left: calc(50% - 15px);
+  }
 }
 
 img.qr { display: block; border-radius: 4px; image-rendering: pixelated; background: #fff; }
@@ -735,12 +814,14 @@ button.link .icon { width: 15px; height: 15px; }
 .title-row .tag.green { display: block; max-width: 100%; line-height: 22px; overflow: hidden; text-overflow: ellipsis; }
 .card > .bad { margin-top: 12px; }
 
-.pathline { display: flex; min-width: 0; font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.pathline { display: flex; align-items: baseline; gap: 0; min-width: 0; font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.pathline .path-prefix { flex: none; font-family: var(--font-sans); font-size: 11.5px; white-space: pre; }
+.pathline .path-body { display: inline-flex; flex: 1 1 auto; min-width: 0; direction: ltr; unicode-bidi: isolate; overflow: hidden; }
 .pathline .dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pathline .base { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 /* Touch shows no tooltip: a long name goes under its folder part and wraps whole. */
 @media (pointer: coarse) {
-  .pathline { flex-wrap: wrap; }
+  .pathline .path-body { flex-wrap: wrap; }
   .pathline .base { min-width: 0; white-space: normal; overflow-wrap: break-word; overflow-wrap: anywhere; }
 }
 .game-text .pathline { margin-top: 6px; }
@@ -1221,11 +1302,11 @@ button.kind-chip.lz4 { --h: var(--lz4-ink); --h-bg: var(--lz4-tint); }
 html[data-theme="light"] .card.hero { --glow-1: rgba(61, 107, 255, 0.08); --glow-2: rgba(255, 122, 47, 0.06); }
 html[data-theme="light"] .card.hero.lit::before { opacity: 0.7; }
 [dir="rtl"] select.lang-select { padding: 0 14px 0 34px; background-position: left 10px center; }
-[dir="rtl"] .path:not(.out-dir), [dir="rtl"] .pathline, [dir="rtl"] input.mono, [dir="rtl"] .path-shown,
+[dir="rtl"] .path:not(.out-dir), [dir="rtl"] input.mono, [dir="rtl"] .path-shown,
 [dir="rtl"] .pick-name, [dir="rtl"] .crumbs, [dir="rtl"] .out-name, [dir="rtl"] .job-name strong, [dir="rtl"] .quit-name { direction: ltr; unicode-bidi: isolate; }
 [dir="rtl"] .pick-name { text-align: right; }
 [dir="rtl"] .job-name strong, [dir="rtl"] .quit-name { text-align: right; }
-[dir="rtl"] .job-name .pathline { justify-content: flex-end; }
+[dir="rtl"] .job-name .pathline { justify-content: flex-start; }
 /* Errors and core's checks (`.backend`) take their direction from their own text: the backend's
    English reads left to right, the client's own (translated) messages stay right to left. Job
    logs and number + unit values ("9.00+", "1.4 MiB") read left to right; values keep the
@@ -1531,7 +1612,7 @@ html, body, #root, .app {
 }
 @media (max-width: 699px) {
   .content {
-    padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
   }
   .rail, html.rail-collapsed .rail {
     bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
@@ -1539,14 +1620,14 @@ html, body, #root, .app {
     right: calc(var(--space-2) + env(safe-area-inset-right, 0px));
   }
   .rail-foot {
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   }
   .pick-foot {
     flex-wrap: wrap;
     gap: 8px;
   }
   .update-toast, [dir="rtl"] .update-toast {
-    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(86px + env(safe-area-inset-bottom, 0px));
   }
 }
 /* Compact landscape smartphones */

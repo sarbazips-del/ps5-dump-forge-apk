@@ -315,7 +315,7 @@ jobs:
             echo
             echo "Update the CLI in place with \`ps5-dump-forge update --install\` (checked against SHA256SUMS); the app tells you when a release is out."
             echo
-            echo "Android 8.0 or later (ARM64 / arm64-v8a only): install ps5-dump-forge-$ver-android-arm64.apk. Uses Android Storage Access Framework (SAF) for internal storage, SD cards, and USB OTG drives; no MANAGE_EXTERNAL_STORAGE required. Note: builds signed with a temporary key cannot update in place over a build signed with a different key."
+            echo "Android 8.0 or later (ARM64 / arm64-v8a only): install ps5-dump-forge-$ver-android-arm64.apk. Supports Storage Access Framework (SAF) and optional All Files Access (MANAGE_EXTERNAL_STORAGE) for direct internal storage, SD card, and USB OTG file management. Note: builds signed with a temporary key cannot update in place over a build signed with a different key."
             echo
             echo "PS5 (jailbroken, with an ELF loader): load ps5-dump-forge-$ver-ps5.elf, e.g. send it to elfldr's port 9021 or list it in the webkit autoloader's autoload.txt, then open http://<ps5-ip>:8095 in a browser."
             echo "The web UI has no access control: use it on a trusted network."

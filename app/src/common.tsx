@@ -241,11 +241,11 @@ export function PathLine({ path: raw, prefix }: { path: string; prefix?: string 
   const dir = name === path ? "" : path.slice(0, trimSep(path).length - name.length);
   return (
     <p className="pathline" title={path}>
-      <span className="dir">
-        {prefix}
-        {dir}
-      </span>
-      <span className="base">{name}</span>
+      {prefix && <span className="path-prefix">{prefix}</span>}
+      <bdi className="path-body" dir="ltr">
+        {dir && <span className="dir">{dir}</span>}
+        <span className="base">{name}</span>
+      </bdi>
     </p>
   );
 }

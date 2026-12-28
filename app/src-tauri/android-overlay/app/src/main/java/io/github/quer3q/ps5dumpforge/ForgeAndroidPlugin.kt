@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -18,6 +19,7 @@ import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
@@ -61,6 +63,27 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
     override fun load(webView: WebView) {
         super.load(webView)
         ForgeCrashLogger.log("plugin", "INFO", "ForgeAndroidPlugin.load webView=${webView.javaClass.simpleName}")
+        activity.runOnUiThread {
+            try {
+                // Keep Android status/navigation bar icons crisp white on dark cobalt background.
+                val darkBg = Color.parseColor("#0a0f1a")
+                webView.setBackgroundColor(darkBg)
+                val win = activity.window
+                if (win != null) {
+                    val insets = WindowCompat.getInsetsController(win, webView)
+                    insets.isAppearanceLightStatusBars = false
+                    insets.isAppearanceLightNavigationBars = false
+                    if (Build.VERSION.SDK_INT < 35) {
+                        @Suppress("DEPRECATION")
+                        win.statusBarColor = darkBg
+                        @Suppress("DEPRECATION")
+                        win.navigationBarColor = darkBg
+                    }
+                }
+            } catch (e: Exception) {
+                ForgeCrashLogger.logThrowable("plugin", "Could not apply system bar styling", e)
+            }
+        }
         val unread = ForgeCrashLogger.unreadCrashReport()
         if (unread != null) {
             ForgeCrashLogger.log("plugin", "WARN", "Previous launch left an unread crash report; surfacing CrashActivity")
