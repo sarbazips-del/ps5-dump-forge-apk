@@ -5,7 +5,11 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
@@ -18,6 +22,7 @@ import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
@@ -39,6 +44,8 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         private const val REQ_LEGACY_STORAGE = 4103
         // Reuses detached seekable FDs per content URI to avoid leaking duplicate FDs on re-pick.
         private val detachedFds = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        @Volatile
+        private var multicastLock: WifiManager.MulticastLock? = null
 
         @JvmStatic
         external fun nativeCancelJob(jobId: Long)
@@ -61,6 +68,28 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
     override fun load(webView: WebView) {
         super.load(webView)
         ForgeCrashLogger.log("plugin", "INFO", "ForgeAndroidPlugin.load webView=${webView.javaClass.simpleName}")
+        activity.runOnUiThread {
+            try {
+                // Keep Android status/navigation bar icons crisp white on dark cobalt background.
+                val darkBg = Color.parseColor("#0a0f1a")
+                webView.setBackgroundColor(darkBg)
+                val win = activity.window
+                if (win != null) {
+                    val insets = WindowCompat.getInsetsController(win, webView)
+                    insets.isAppearanceLightStatusBars = false
+                    insets.isAppearanceLightNavigationBars = false
+                    if (Build.VERSION.SDK_INT < 35) {
+                        @Suppress("DEPRECATION")
+                        win.statusBarColor = darkBg
+                        @Suppress("DEPRECATION")
+                        win.navigationBarColor = darkBg
+                    }
+                }
+            } catch (e: Exception) {
+                ForgeCrashLogger.logThrowable("plugin", "Could not apply system bar styling", e)
+            }
+        }
+        acquireMulticastLockAndLogNet()
         val unread = ForgeCrashLogger.unreadCrashReport()
         if (unread != null) {
             ForgeCrashLogger.log("plugin", "WARN", "Previous launch left an unread crash report; surfacing CrashActivity")
@@ -75,6 +104,49 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                     ForgeCrashLogger.logThrowable("plugin", "Could not launch CrashActivity", e)
                 }
             }
+        }
+    }
+
+    private fun acquireMulticastLockAndLogNet() {
+        try {
+            if (multicastLock == null) {
+                val wifi = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                val lock = wifi?.createMulticastLock("forge_discovery_lock")
+                lock?.setReferenceCounted(false)
+                multicastLock = lock
+            }
+            if (multicastLock?.isHeld == false) {
+                multicastLock?.acquire()
+                ForgeCrashLogger.log("net", "INFO", "Acquired WifiManager.MulticastLock for discovery")
+            }
+        } catch (e: Exception) {
+            ForgeCrashLogger.logThrowable("net", "Could not acquire MulticastLock", e)
+        }
+        try {
+            val cm = activity.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val vpnActive = if (cm != null) {
+                cm.allNetworks.any { n ->
+                    cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                }
+            } else {
+                false
+            }
+            val addrs = mutableListOf<String>()
+            val ifaces = java.net.NetworkInterface.getNetworkInterfaces()
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                val nif = ifaces.nextElement()
+                if (!nif.isUp || nif.isLoopback) continue
+                val ips = nif.inetAddresses
+                while (ips.hasMoreElements()) {
+                    val ip = ips.nextElement()
+                    if (ip is java.net.Inet4Address) {
+                        addrs.add("${nif.name}=${ip.hostAddress}")
+                    }
+                }
+            }
+            ForgeCrashLogger.log("net", "INFO", "vpnActive=$vpnActive ifaces=[${addrs.joinToString(", ")}]")
+        } catch (e: Exception) {
+            ForgeCrashLogger.logThrowable("net", "Could not inspect network interfaces", e)
         }
     }
 

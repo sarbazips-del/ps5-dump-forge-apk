@@ -64,6 +64,8 @@ const PATHS = {
   anvil: "M2.5 6h18.5v1.5a4.5 4.5 0 0 1-4.5 4.5H10C6 12 3.5 9.5 2.5 6zM10.5 12l-1 4.5M15.5 12l1 4.5M6.5 20.5l1.5-4h9.5l1.5 4z",
   globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.7 2.5 15.3 0 18M12 3c-2.5 2.7-2.5 15.3 0 18",
   "file-plus":"M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11.5v5M9.5 14h5",
+  // Three stacked horizontal lines: adaptive navigation drawer button.
+  menu: "M4 6.5h16M4 12h16M4 17.5h16",
 } as const;
 
 export type IconName = keyof typeof PATHS;

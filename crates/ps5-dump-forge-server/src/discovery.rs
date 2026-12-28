@@ -348,10 +348,32 @@ fn run(
             });
             let mut last_error = None;
             let mut sent = false;
+            let mut broadcast_denied = false;
             for target in targets {
                 match replies.send_to(&bytes, target) {
                     Ok(_) => sent = true,
-                    Err(e) => last_error = Some(e),
+                    Err(e) => {
+                        if matches!(e.kind(), io::ErrorKind::PermissionDenied)
+                            || e.raw_os_error() == Some(1)
+                        {
+                            broadcast_denied = true;
+                        }
+                        last_error = Some(e);
+                    }
+                }
+            }
+            // Android hotspot/VPN kernels often reject UDP broadcast with EPERM (os error 1)
+            // or drop broadcast replies. Sweep the local /24 subnet(s) via unicast UDP too.
+            if injected.is_none() && (cfg!(target_os = "android") || broadcast_denied) {
+                for target in unicast_subnet_targets() {
+                    match replies.send_to(&bytes, target) {
+                        Ok(_) => sent = true,
+                        Err(e) => {
+                            if last_error.is_none() {
+                                last_error = Some(e);
+                            }
+                        }
+                    }
                 }
             }
             lock(shared).error = match (sent, last_error) {
@@ -528,6 +550,95 @@ fn broadcast_targets() -> io::Result<Vec<SocketAddrV4>> {
     Ok(addresses)
 }
 
+/// Lists unicast peer addresses inside each local IPv4 interface (clamped to a /24 window).
+fn subnet_hosts(ip: Ipv4Addr, mask: u32, port: u16) -> Vec<SocketAddrV4> {
+    let ip_u32 = u32::from(ip);
+    // Clamp wide masks (/8, /16) to the local /24 so a scan sends at most 253 tiny datagrams.
+    let effective = if mask.count_ones() < 24 {
+        0xFFFF_FF00u32
+    } else {
+        mask
+    };
+    let net = ip_u32 & effective;
+    let bcast = net | !effective;
+    let mut out = Vec::new();
+    let mut host = net.saturating_add(1);
+    while host < bcast && out.len() < 254 {
+        if host != ip_u32 {
+            out.push(SocketAddrV4::new(Ipv4Addr::from(host), port));
+        }
+        host = host.saturating_add(1);
+    }
+    out
+}
+
+/// Additional unicast targets for Android hotspot/AP interfaces where `IFF_BROADCAST` or
+/// broadcast sends fail with `EPERM` (os error 1).
+fn unicast_subnet_targets() -> Vec<SocketAddrV4> {
+    #[cfg(target_os = "android")]
+    let ifaces = android_local_ipv4();
+    #[cfg(not(target_os = "android"))]
+    let ifaces = interfaces(false).unwrap_or_default();
+    let mut targets = Vec::new();
+    for (ip, mask) in ifaces {
+        // Never sweep public/cellular subnets — only local private/link-local LANs & hotspots.
+        if ip.is_private() || ip.is_link_local() {
+            targets.extend(subnet_hosts(ip, mask, PORT));
+        }
+    }
+    targets.sort_unstable();
+    targets.dedup();
+    targets
+}
+
+#[cfg(target_os = "android")]
+fn android_local_ipv4() -> Vec<(Ipv4Addr, u32)> {
+    let mut addresses = Vec::new();
+    let mut head = std::ptr::null_mut();
+    // SAFETY: getifaddrs initializes head on success; families are checked before casts.
+    unsafe {
+        if libc::getifaddrs(&mut head) != 0 {
+            return addresses;
+        }
+        struct Interfaces(*mut libc::ifaddrs);
+        impl Drop for Interfaces {
+            fn drop(&mut self) {
+                unsafe { libc::freeifaddrs(self.0) };
+            }
+        }
+        let _interfaces = Interfaces(head);
+        let mut current = head;
+        while !current.is_null() {
+            let interface = &*current;
+            current = interface.ifa_next;
+            let flags = interface.ifa_flags as libc::c_int;
+            if flags & libc::IFF_UP == 0
+                || flags & libc::IFF_LOOPBACK != 0
+                || flags & libc::IFF_POINTOPOINT != 0
+                || interface.ifa_addr.is_null()
+                || (*interface.ifa_addr).sa_family as libc::c_int != libc::AF_INET
+            {
+                continue;
+            }
+            let addr = &*interface.ifa_addr.cast::<libc::sockaddr_in>();
+            let ip = Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr));
+            if ip.is_loopback() || ip.is_unspecified() {
+                continue;
+            }
+            let mask = if !interface.ifa_netmask.is_null()
+                && (*interface.ifa_netmask).sa_family as libc::c_int == libc::AF_INET
+            {
+                let m = &*interface.ifa_netmask.cast::<libc::sockaddr_in>();
+                u32::from_be(m.sin_addr.s_addr)
+            } else {
+                0xFFFF_FF00u32
+            };
+            addresses.push((ip, if mask == 0 { 0xFFFF_FF00u32 } else { mask }));
+        }
+    }
+    addresses
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -546,6 +657,16 @@ mod tests {
             SocketAddr::V4(a) => SocketAddrV4::new(Ipv4Addr::LOCALHOST, a.port()),
             SocketAddr::V6(_) => unreachable!(),
         }
+    }
+
+    #[test]
+    fn subnet_hosts_clamps_to_24_and_skips_self() {
+        let hosts = subnet_hosts(Ipv4Addr::new(10, 90, 70, 1), 0xFFFF_0000, PORT);
+        let addr = |d| SocketAddrV4::new(Ipv4Addr::new(10, 90, 70, d), PORT);
+        assert_eq!(hosts.len(), 253);
+        assert!(!hosts.contains(&addr(1)));
+        assert!(hosts.contains(&addr(183)));
+        assert!(hosts.contains(&addr(254)));
     }
 
     #[test]

@@ -2,89 +2,8 @@ import { useEffect, useState } from "react";
 
 import logoUrl from "./assets/logo.png";
 import { androidRequestAllFiles, androidStorageInfo, isAndroid } from "./android";
-import { getChoice } from "./i18n";
-
-interface Copy {
-  badge: string;
-  title: string;
-  subtitle: string;
-  f1Title: string;
-  f1Desc: string;
-  f2Title: string;
-  f2Desc: string;
-  f3Title: string;
-  f3Desc: string;
-  grant: string;
-  later: string;
-  grantedTitle: string;
-  grantedSub: string;
-  done: string;
-  hint: string;
-}
-
-const EN: Copy = {
-  badge: "Storage Permission",
-  title: "Enable All Files Access",
-  subtitle:
-    "Give PS5 Dump Forge full access to internal storage, SD cards, and USB OTG drives so every game file works smoothly.",
-  f1Title: "Open .fpkg & images directly",
-  f1Desc: "Browse and open .fpkg, .pkg, .ffpkg, .exfat, .ffpfs, .ffpfsc, .zip, .7z, and .rar files with real paths.",
-  f2Title: "Zero redundant copies",
-  f2Desc: "Inspect, edit, patch, extract, and convert huge multi-GB games straight on disk without wasting space.",
-  f3Title: "Complete file management",
-  f3Desc: "Create folders, rename, move, and delete files reliably without Android path restrictions.",
-  grant: "Grant All Files Access",
-  later: "Not now",
-  grantedTitle: "All Files Access Enabled",
-  grantedSub: "Everything is ready. You can now open, edit, and manage all game files seamlessly.",
-  done: "Continue",
-  hint: "You will be taken to Android Settings. Toggle “Allow access to manage all files” and come back.",
-};
-
-const FA: Copy = {
-  badge: "مجوز دسترسی به حافظه",
-  title: "فعال‌سازی دسترسی به همهٔ فایل‌ها",
-  subtitle:
-    "برای اینکه مرور، باز کردن، ویرایش و تبدیل فایل‌های بازی بدون هیچ خطایی اجرا شود، دسترسی کامل به حافظه را فعال کنید.",
-  f1Title: "باز کردن مستقیم .fpkg و ایمیج‌ها",
-  f1Desc: "پشتیبانی کامل از فایل‌های .fpkg، .pkg، .ffpkg، .exfat، .ffpfs، .ffpfsc، .zip، .7z و .rar با مسیر واقعی.",
-  f2Title: "بدون کپی اضافی و اتلاف فضا",
-  f2Desc: "بررسی، ویرایش، پچ، استخراج و تبدیل مستقیم بازی‌های چند ده گیگابایتی روی حافظه داخلی، کارت SD و USB OTG.",
-  f3Title: "مدیریت کامل و بدون خطای فایل‌ها",
-  f3Desc: "ساخت پوشه، تغییر نام، جابه‌جایی و حذف فایل‌ها بدون محدودیت‌های مسیر اندروید.",
-  grant: "دادن مجوز دسترسی کامل",
-  later: "فعلاً نه",
-  grantedTitle: "دسترسی کامل فعال شد",
-  grantedSub: "همه‌چیز آماده است. اکنون می‌توانید تمام فایل‌های بازی را بدون مشکل باز و مدیریت کنید.",
-  done: "ادامه",
-  hint: "صفحهٔ تنظیمات اندروید باز می‌شود؛ گزینهٔ «اجازهٔ دسترسی برای مدیریت همهٔ فایل‌ها» را روشن کنید و برگردید.",
-};
-
-const AR: Copy = {
-  badge: "إذن الوصول إلى التخزين",
-  title: "تفعيل الوصول إلى جميع الملفات",
-  subtitle:
-    "امنح PS5 Dump Forge وصولًا كاملًا إلى التخزين الداخلي وبطاقة SD ومحركات USB OTG لتعمل جميع ملفات الألعاب بسلاسة.",
-  f1Title: "فتح .fpkg والصور مباشرةً",
-  f1Desc: "تصفح وفتح ملفات .fpkg و.pkg و.ffpkg و.exfat و.ffpfs و.ffpfsc و.zip و.7z و.rar بمسارات حقيقية.",
-  f2Title: "دون نسخ مكررة",
-  f2Desc: "فحص وتحرير وتصحيح واستخراج وتحويل الألعاب الكبيرة مباشرةً دون إهدار المساحة.",
-  f3Title: "إدارة كاملة للملفات",
-  f3Desc: "إنشاء المجلدات وإعادة التسمية والنقل والحذف دون قيود أندرويد على المسارات.",
-  grant: "منح الوصول إلى جميع الملفات",
-  later: "ليس الآن",
-  grantedTitle: "تم تفعيل الوصول الكامل",
-  grantedSub: "كل شيء جاهز الآن لفتح وتحرير وإدارة جميع ملفات الألعاب بسهولة.",
-  done: "متابعة",
-  hint: "ستُفتح إعدادات أندرويد. فعّل خيار «السماح بالوصول لإدارة جميع الملفات» ثم عُد إلى التطبيق.",
-};
-
-function getCopy(): Copy {
-  const lang = getChoice();
-  if (lang === "fa") return FA;
-  if (lang === "ar") return AR;
-  return EN;
-}
+import { useMessages } from "./i18n";
+import { useLayoutRtl } from "./MobileNav";
 
 const DISMISS_KEY = "forge.android.allFilesDismissed";
 
@@ -92,6 +11,8 @@ export function AndroidPermissionModal(props: {
   forceOpen?: boolean;
   onClose?: () => void;
 }) {
+  const c = useMessages().permModal;
+  const rtl = useLayoutRtl();
   const onAndroid = isAndroid();
   const [open, setOpen] = useState(false);
   const [granted, setGranted] = useState(false);
@@ -140,10 +61,6 @@ export function AndroidPermissionModal(props: {
   }, [props.forceOpen, onAndroid]);
 
   if (!onAndroid || !open) return null;
-
-  const c = getCopy();
-  const lang = getChoice();
-  const rtl = lang === "fa" || lang === "ar";
 
   const close = () => {
     sessionStorage.setItem(DISMISS_KEY, "1");

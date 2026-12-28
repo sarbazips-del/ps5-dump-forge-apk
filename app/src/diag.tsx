@@ -3,7 +3,8 @@
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { transport } from "forge-transport";
-import { getChoice } from "./i18n";
+import { msg } from "./i18n";
+import type { Messages } from "./locales/en";
 
 export interface DiagLogsBundle {
   internalLogDir: string;
@@ -167,43 +168,51 @@ export class ForgeErrorBoundary extends Component<{ children: ReactNode }, Bound
     ]
       .filter(Boolean)
       .join("\n\n");
+    const dt = safeDiagText();
+    const isRtl =
+      typeof document !== "undefined" &&
+      window.getComputedStyle(document.documentElement).direction === "rtl";
     return (
       <div
+        dir={isRtl ? "rtl" : "ltr"}
         style={{
           minHeight: "100vh",
-          background: "#0e0e15",
+          background: "#0a0f1a",
           color: "#e5e9f5",
           padding: 20,
           fontFamily: "system-ui, sans-serif",
         }}
       >
-        <h2 style={{ color: "#ff6b6b", marginTop: 0 }}>PS5 Dump Forge — UI Error</h2>
+        <h2 style={{ color: "#ff6b6b", marginTop: 0 }}>{dt.crashTitle}</h2>
         <p style={{ color: "#9aa3b8", fontSize: 13 }}>
-          The error was saved automatically to the diagnostic log.
+          {dt.crashHint}
         </p>
-        <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
           <button
             type="button"
             onClick={() => void navigator.clipboard?.writeText(report)}
           >
-            Copy
+            {dt.copy}
           </button>
           <button type="button" onClick={() => void diagShareLogs()}>
-            Share Logs
+            {dt.share}
           </button>
           <button type="button" onClick={() => location.reload()}>
-            Reload
+            {dt.reload}
           </button>
         </div>
         <pre
+          dir="ltr"
           style={{
             background: "#161a26",
             padding: 12,
-            borderRadius: 8,
+            borderRadius: 12,
+            border: "1px solid rgba(255,255,255,0.08)",
             overflow: "auto",
             fontSize: 11,
             whiteSpace: "pre-wrap",
             wordBreak: "break-word",
+            textAlign: "left",
           }}
         >
           {report}
@@ -213,65 +222,31 @@ export class ForgeErrorBoundary extends Component<{ children: ReactNode }, Bound
   }
 }
 
-export interface DiagText {
-  title: string;
-  hint: string;
-  view: string;
-  hide: string;
-  refresh: string;
-  copy: string;
-  share: string;
-  clear: string;
-  copied: string;
-  empty: string;
-  pathLabel: string;
+export type DiagText = Messages["diag"];
+
+function safeDiagText(): DiagText {
+  try {
+    return msg().diag;
+  } catch {
+    return {
+      title: "Diagnostics & crash logs",
+      hint: "All startup stages, Java/Kotlin exceptions, Android exit signals, Rust panics, and UI errors are saved automatically for debugging.",
+      view: "Show logs",
+      hide: "Hide logs",
+      refresh: "Refresh",
+      copy: "Copy",
+      share: "Share",
+      clear: "Clear",
+      copied: "Copied",
+      empty: "No errors recorded yet.",
+      pathLabel: "Log folder",
+      crashTitle: "PS5 Dump Forge — UI Error",
+      crashHint: "The error was saved automatically to the diagnostic log.",
+      reload: "Reload",
+    };
+  }
 }
 
-const EN_DIAG: DiagText = {
-  title: "Diagnostics & crash logs",
-  hint: "All startup stages, Java/Kotlin exceptions, Android exit signals, Rust panics, and UI errors are saved automatically for debugging.",
-  view: "Show logs",
-  hide: "Hide logs",
-  refresh: "Refresh",
-  copy: "Copy",
-  share: "Share",
-  clear: "Clear",
-  copied: "Copied",
-  empty: "No errors recorded yet.",
-  pathLabel: "Log folder",
-};
-
-const FA_DIAG: DiagText = {
-  title: "گزارش خطا و عیب‌یابی",
-  hint: "تمام مراحل اجرا، خطاهای جاوا/کاتلین، سیگنال‌های بسته‌شدن اندروید، پنیک‌های Rust و خطاهای رابط کاربری به‌صورت خودکار ذخیره می‌شوند.",
-  view: "نمایش گزارش",
-  hide: "مخفی کردن",
-  refresh: "بروزرسانی",
-  copy: "کپی",
-  share: "اشتراک‌گذاری",
-  clear: "پاک کردن",
-  copied: "کپی شد",
-  empty: "هنوز خطایی ثبت نشده است.",
-  pathLabel: "پوشهٔ گزارش‌ها",
-};
-
-const AR_DIAG: DiagText = {
-  title: "التشخيص وسجلات الأعطال",
-  hint: "تُحفظ تلقائيًا جميع مراحل التشغيل وأخطاء Java/Kotlin وإشارات إغلاق أندرويد وأخطاء Rust والواجهة.",
-  view: "عرض السجلات",
-  hide: "إخفاء",
-  refresh: "تحديث",
-  copy: "نسخ",
-  share: "مشاركة",
-  clear: "مسح",
-  copied: "تم النسخ",
-  empty: "لم يتم تسجيل أخطاء بعد.",
-  pathLabel: "مجلد السجلات",
-};
-
 export function diagText(): DiagText {
-  const lang = getChoice();
-  if (lang === "fa") return FA_DIAG;
-  if (lang === "ar") return AR_DIAG;
-  return EN_DIAG;
+  return safeDiagText();
 }

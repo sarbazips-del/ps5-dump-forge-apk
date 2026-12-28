@@ -1,16 +1,24 @@
 name: Release
 
-# A `v*` tag builds the macOS, Windows, Linux and PS5 releases and creates a *draft* GitHub Release
-# of single files, no archives: per desktop platform and arch (macOS, Windows and Linux; arm64 and
-# x86-64) the app (a .dmg, an .exe, an .AppImage) and the bare ps5-dump-forge CLI (on Linux static,
-# musl), the PS5 payload (one plain .elf), SHA256SUMS, payloads.json (the payload's catalog for
-# ps5-payload-manager); the licences are in the source (GitHub's own archive of the tag); publishing the draft is a manual step on GitHub, after checking its assets.
-# `workflow_dispatch` is a dry run, even on a tag: same build, artifact kept on the run,
-# nothing published.
+# A `v*` tag push (or manual `workflow_dispatch` with publish_release=true) builds the macOS,
+# Windows, Linux, PS5, and Android releases and publishes a GitHub Release of single standalone
+# files — NO zip archives: per desktop platform and arch (macOS, Windows, Linux; arm64 and x86-64)
+# the app (.dmg, .exe, .AppImage) and bare CLI, the PS5 payload (.elf), Android ARM64 (.apk),
+# SHA256SUMS, and payloads.json.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish all standalone platform binaries (no zip) to GitHub Releases"
+        type: boolean
+        default: true
+      release_tag:
+        description: "Release tag (optional; defaults to v<Cargo.toml version>)"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -211,7 +219,7 @@ jobs:
           persist-credentials: false
       - name: Check the versions agree (and match the tag)
         run: scripts/check-versions.sh
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -254,8 +262,8 @@ jobs:
   publish:
     # One array entry per platform job (the windows and linux matrix legs all upload release-* artifacts).
     needs: [macos, windows, linux, linux-musl, ps5, android]
-    # Only a real tag push creates the draft; a workflow_dispatch run stays a dry run.
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    # Runs on every `v*` tag push and on manual workflow_dispatch (unless publish_release=false).
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -265,6 +273,21 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Resolve release version and tag
+        id: meta
+        run: |
+          cargo_ver=$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n1)
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref_type }}" == "tag" ]]; then
+            tag="$GITHUB_REF_NAME"
+          elif [[ -n "${{ inputs.release_tag }}" ]]; then
+            tag="${{ inputs.release_tag }}"
+          else
+            tag="v$cargo_ver"
+          fi
+          ver="${tag#v}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
+          echo "cargo_ver=$cargo_ver" >> "$GITHUB_OUTPUT"
       # Every platform job uploads a `release-*` artifact; merge them all into dist/.
       - uses: actions/download-artifact@v8
         with:
@@ -276,8 +299,8 @@ jobs:
           cd dist
           rm -f SHA256SUMS
           # merge-multiple lets a mislabelled leg overwrite another's file, or a leg go missing:
-          # require exactly the thirteen binaries of this tag before checksumming.
-          ver=${GITHUB_REF_NAME#v}
+          # require exactly the fourteen standalone binaries of this release before checksumming.
+          ver="${{ steps.meta.outputs.cargo_ver }}"
           {
             for a in arm64 x86-64; do
               echo "ps5-dump-forge-$ver-macos-$a.dmg"
@@ -296,16 +319,17 @@ jobs:
       # The catalog for ps5-payload-manager: this release's .elf and its SHA-256. It is written
       # after SHA256SUMS and the check above, so neither lists it (it is not a binary).
       - name: Write payloads.json
-        run: scripts/make-payloads-json.sh "dist/ps5-dump-forge-${GITHUB_REF_NAME#v}-ps5.elf" dist/payloads.json
-      # gh is preinstalled on the runner; no third-party release action needed.
-      - name: Create the GitHub Release
+        run: scripts/make-payloads-json.sh "dist/ps5-dump-forge-${{ steps.meta.outputs.cargo_ver }}-ps5.elf" dist/payloads.json
+      # gh is preinstalled on the runner; uploads every standalone binary unzipped directly to the Release.
+      - name: Publish the GitHub Release (standalone unzipped files)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          REL_TAG: ${{ steps.meta.outputs.tag }}
+          BIN_VER: ${{ steps.meta.outputs.cargo_ver }}
         run: |
-          ver=${GITHUB_REF_NAME#v}
           {
-            echo "Every download is one file, no archive: the app, or the ps5-dump-forge command-line tool (ps5-dump-forge-cli-...; it also runs the web UI with \`serve\`). Pick your system and arch (arm64 or x86-64)."
+            echo "Every download is a single standalone file (no .zip archive): app, CLI, PS5 payload (.elf), or Android ARM64 (.apk)."
             echo
             echo "macOS 11 or later: open the macos-arm64 (Apple Silicon) or macos-x86-64 (Intel) .dmg and drag PS5 Dump Forge to Applications. It is ad-hoc signed only (not notarized): on the first launch macOS refuses it; open System Settings > Privacy & Security and choose \"Open Anyway\". The CLI: chmod +x it first (the same Open Anyway step applies)."
             echo
@@ -315,19 +339,23 @@ jobs:
             echo
             echo "Update the CLI in place with \`ps5-dump-forge update --install\` (checked against SHA256SUMS); the app tells you when a release is out."
             echo
-            echo "Android 8.0 or later (ARM64 / arm64-v8a only): install ps5-dump-forge-$ver-android-arm64.apk. Uses Android Storage Access Framework (SAF) for internal storage, SD cards, and USB OTG drives; no MANAGE_EXTERNAL_STORAGE required. Note: builds signed with a temporary key cannot update in place over a build signed with a different key."
+            echo "Android 8.0 or later (ARM64 / arm64-v8a only): install ps5-dump-forge-$BIN_VER-android-arm64.apk. Supports optional All Files Access (MANAGE_EXTERNAL_STORAGE) for direct internal storage, SD card, and USB OTG file management. Note: builds signed with a temporary key cannot update in place over a build signed with a different key."
             echo
-            echo "PS5 (jailbroken, with an ELF loader): load ps5-dump-forge-$ver-ps5.elf, e.g. send it to elfldr's port 9021 or list it in the webkit autoloader's autoload.txt, then open http://<ps5-ip>:8095 in a browser."
+            echo "PS5 (jailbroken, with an ELF loader): load ps5-dump-forge-$BIN_VER-ps5.elf, e.g. send it to elfldr's port 9021 or list it in the webkit autoloader's autoload.txt, then open http://<ps5-ip>:8095 in a browser."
             echo "The web UI has no access control: use it on a trusted network."
             echo "ps5-payload-manager: add https://github.com/$GITHUB_REPOSITORY/releases/latest/download/payloads.json as a custom repository to install and update the payload there (payloads.json carries the .elf's SHA-256)."
             echo
-            echo "SHA256SUMS lists every app, CLI and .elf. README, LICENSE (GPL-3.0), the UnRAR license and THIRD-PARTY-NOTICES.md are in the source archives below, the complete corresponding source of this release."
-            case "$GITHUB_REF_NAME" in *-*)
+            echo "SHA256SUMS lists every app, CLI, .elf, and .apk. README, LICENSE (GPL-3.0), the UnRAR license and THIRD-PARTY-NOTICES.md are in the source archives below, the complete corresponding source of this release."
+            case "$REL_TAG" in *-*)
               echo
               echo "Test release: not every format has been tested on a console yet. Keep the original dump." ;;
             esac
           } > notes.md
-          # A tag with a suffix (v0.0.1-pre) becomes a pre-release.
-          pre=; case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/* --draft $pre \
-            --verify-tag --title "PS5 Dump Forge $GITHUB_REF_NAME" --notes-file notes.md
+          pre=; case "$REL_TAG" in *-*) pre=--prerelease ;; esac
+          if gh release view "$REL_TAG" >/dev/null 2>&1; then
+            gh release upload "$REL_TAG" dist/* --clobber
+            gh release edit "$REL_TAG" --title "PS5 Dump Forge $REL_TAG" --notes-file notes.md --draft=false
+          else
+            gh release create "$REL_TAG" dist/* $pre \
+              --target "$GITHUB_SHA" --title "PS5 Dump Forge $REL_TAG" --notes-file notes.md
+          fi
