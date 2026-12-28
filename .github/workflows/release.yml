@@ -196,9 +196,64 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  android:
+    # ARM64-only (arm64-v8a / aarch64-linux-android) Tauri 2 Android RELEASE APK.
+    name: android (arm64-v8a release APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANDROID_COMPILE_SDK: "35"
+      ANDROID_BUILD_TOOLS: "35.0.0"
+      ANDROID_NDK_VERSION: "27.2.12479018"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the versions agree (and match the tag)
+        run: scripts/check-versions.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - name: Install Android SDK components & NDK (ARM64 only)
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMGR" --licenses >/dev/null || true
+          "$SDKMGR" \
+            "platform-tools" \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "ndk;${ANDROID_NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$SDK/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+      - name: The pinned Rust (aarch64-linux-android ONLY)
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add aarch64-linux-android
+          rustc -Vv
+          rustup target list --installed
+      - name: Build, sign, and verify ARM64-only RELEASE APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: scripts/release-android.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-android
+          path: dist/ps5-dump-forge-*-android-arm64.apk
+          if-no-files-found: error
+          retention-days: 3
+
   publish:
     # One array entry per platform job (the windows and linux matrix legs all upload release-* artifacts).
-    needs: [macos, windows, linux, linux-musl, ps5]
+    needs: [macos, windows, linux, linux-musl, ps5, android]
     # Only a real tag push creates the draft; a workflow_dispatch run stays a dry run.
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -233,6 +288,7 @@ jobs:
               echo "ps5-dump-forge-cli-$ver-linux-$a"
             done
             echo "ps5-dump-forge-$ver-ps5.elf"
+            echo "ps5-dump-forge-$ver-android-arm64.apk"
           } | LC_ALL=C sort > ../expected.txt
           printf '%s\n' * | LC_ALL=C sort | diff ../expected.txt - || { echo "::error::dist/ does not hold exactly the expected files"; exit 1; }
           sha256sum -- * > SHA256SUMS
@@ -258,6 +314,8 @@ jobs:
             echo "Linux (glibc 2.35 or later, e.g. Ubuntu 22.04 or newer): chmod +x the .AppImage and run it (no install; it keeps its WebView data in data/ beside it). Without FUSE 2 (libfuse2), run it with --appimage-extract-and-run. The Linux CLI is static (musl): a NAS, Alpine or an older glibc too; chmod +x it first."
             echo
             echo "Update the CLI in place with \`ps5-dump-forge update --install\` (checked against SHA256SUMS); the app tells you when a release is out."
+            echo
+            echo "Android 8.0 or later (ARM64 / arm64-v8a only): install ps5-dump-forge-$ver-android-arm64.apk. Uses Android Storage Access Framework (SAF) for internal storage, SD cards, and USB OTG drives; no MANAGE_EXTERNAL_STORAGE required. Note: builds signed with a temporary key cannot update in place over a build signed with a different key."
             echo
             echo "PS5 (jailbroken, with an ELF loader): load ps5-dump-forge-$ver-ps5.elf, e.g. send it to elfldr's port 9021 or list it in the webkit autoloader's autoload.txt, then open http://<ps5-ip>:8095 in a browser."
             echo "The web UI has no access control: use it on a trusted network."

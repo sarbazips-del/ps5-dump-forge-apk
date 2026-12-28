@@ -23,6 +23,7 @@ import type { IconName } from "./icons";
 import { Storage } from "./Storage";
 import { Transfer } from "./Transfer";
 import { stepTab, watchShoulders, type Step } from "./shoulders";
+import { AndroidPermissionModal } from "./AndroidPermissionModal";
 import { UpdateToast } from "./UpdateToast";
 import { jobName, sourceLine } from "./JobList";
 import { isCancelled, jobsReducer, remoteJobs, timeLeft, type Job } from "./jobs";
@@ -477,6 +478,7 @@ export function App() {
         </div>
         {/* A newer release (checked once per start); inert with the screens under the quit prompt. */}
         <UpdateToast onShow={setToast} />
+        <AndroidPermissionModal />
       </div>
       {/* Another device asks to pair: Allow or Deny, over whatever screen or dialog is open (a
           portal outside the root `openOverlay` makes inert); not under the quit prompt. */}

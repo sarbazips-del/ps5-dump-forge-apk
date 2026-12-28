@@ -3,6 +3,7 @@
 
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { androidPickFile, androidPickFolder, androidText, isAndroid } from "./android";
 import { errorText, prettyBytes, runtimePlatform } from "./api";
 import { NAS_PORT, type NasProtocol } from "./peers";
 import { Dots, FOCUSABLE, openOverlay, pairPromptUp, panelId, tabId, TabList } from "./common";
@@ -120,7 +121,7 @@ function shows(o: PickOptions, e: Entry): boolean {
 const MAX_ROWS = 2000;
 const UP = "\u0000up";
 
-const IMAGES = ["exfat", "ffpkg", "ffpfs", "ffpfsc", "pkg"];
+const IMAGES = ["exfat", "ffpkg", "ffpfs", "ffpfsc", "pkg", "fpkg"];
 /** common.tsx's ARCHIVE_EXTENSIONS. */
 const ARCHIVES = ["7z", "rar", "001", "z01"];
 const ext = (name: string) => name.slice(name.lastIndexOf(".") + 1).toLowerCase();
@@ -486,6 +487,47 @@ function Picker({
           )}
         </div>
         <div className="row end pick-foot">
+          {isAndroid() && dev.root === null && (
+            <button
+              type="button"
+              onClick={async () => {
+                setError(null);
+                try {
+                  const res = await androidPickFolder();
+                  if (res.cancelled) return;
+                  if (res.path && res.directAccess) {
+                    void go(res.path);
+                  } else if (res.path) {
+                    void go(null);
+                  } else {
+                    setError(androidText().safNoDirectPath);
+                  }
+                } catch (e) {
+                  setError(errorText(e));
+                }
+              }}
+            >
+              {androidText().addFolderSaf}
+            </button>
+          )}
+          {isAndroid() && dev.root === null && !o.directory && !multiple && (
+            <button
+              type="button"
+              onClick={async () => {
+                setError(null);
+                try {
+                  const res = await androidPickFile(o.extensions);
+                  if (res.cancelled) return;
+                  if (res.path) done(res.path);
+                  else setError(androidText().safNoDirectPath);
+                } catch (e) {
+                  setError(errorText(e));
+                }
+              }}
+            >
+              {androidText().pickFileSaf}
+            </button>
+          )}
           <button type="button" ref={cancel} onClick={() => done(null)}>
             {t.cancel}
           </button>

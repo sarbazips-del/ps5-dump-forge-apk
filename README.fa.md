@@ -17,6 +17,7 @@
 | **<span dir="ltr">macOS</span>** | نسخهٔ 11 یا بالاتر، <span dir="ltr">Apple Silicon</span> یا <span dir="ltr">Intel</span> (برای هرکدام یک <span dir="ltr">`.dmg`</span>) | برنامه + <span dir="ltr">CLI</span> |
 | **<span dir="ltr">Windows</span>** | نسخهٔ 10 یا 11 روی <span dir="ltr">x86-64</span>، نسخهٔ 11 روی <span dir="ltr">arm64</span> | برنامه + <span dir="ltr">CLI</span> |
 | **<span dir="ltr">Linux</span>** | <span dir="ltr">x86-64</span> یا <span dir="ltr">arm64</span>، با <span dir="ltr">glibc 2.35+</span> (مثلاً <span dir="ltr">Ubuntu 22.04+</span>) | برنامه (<span dir="ltr">`.AppImage`</span>، بدون نیاز به نصب) + <span dir="ltr">CLI</span> با لینک ایستا (<span dir="ltr">static</span>) |
+| **<span dir="ltr">Android</span>** | نسخهٔ 8.0+ (<span dir="ltr">API 26</span>)، فقط <span dir="ltr">ARM64 (`arm64-v8a`)</span> | نسخهٔ بومی <span dir="ltr">Tauri 2 Release APK</span> |
 
 ## ویژگی‌ها
 
@@ -187,6 +188,32 @@ sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-
 </div>
 
 فایل <span dir="ltr">payload</span> مخصوص <span dir="ltr">PS5</span> با <span dir="ltr">`ps5/build.sh`</span> در <span dir="ltr">Docker</span> ساخته می‌شود (روی هر میزبان <span dir="ltr">macOS</span> یا <span dir="ltr">Linux</span> که <span dir="ltr">Docker</span> و <span dir="ltr">Node</span> داشته باشد)؛ بقیهٔ دستورهای آن در <span dir="ltr">[ps5/README.md](ps5/README.md)</span> آمده است.
+
+## اندروید (<span dir="ltr">ARM64</span>)
+
+نسخهٔ اندروید <span dir="ltr">PS5 Dump Forge</span> یک برنامهٔ بومی <span dir="ltr">Tauri 2 Android</span> است که به‌صورت انحصاری برای معماری <span dir="ltr">ARM64</span> (<span dir="ltr">arm64-v8a</span> / هدف <span dir="ltr">Rust</span>: <span dir="ltr">aarch64-linux-android</span>) و در قالب <span dir="ltr">Release APK</span> بهینه‌شده (<span dir="ltr">ps5-dump-forge-&lt;version&gt;-android-arm64.apk</span>) کامپایل می‌شود. هیچ‌یک از معماری‌های <span dir="ltr">armeabi-v7a</span>، <span dir="ltr">x86</span>، <span dir="ltr">x86_64</span> یا <span dir="ltr">Universal APK</span> تولید یا بسته‌بندی نمی‌شوند.
+
+- **حداقل نسخهٔ اندروید**: <span dir="ltr">Android 8.0 (API 26)</span>
+- **شناسهٔ بسته (<span dir="ltr">Package ID</span>)**: <span dir="ltr">`io.github.quer3q.ps5dumpforge`</span> (شناسهٔ دسکتاپ بدون تغییر می‌ماند)
+- **معماری**: فقط <span dir="ltr">arm64-v8a</span>
+- **مدیریت حافظه و <span dir="ltr">USB OTG</span>**: از <span dir="ltr">SAF</span> (<span dir="ltr">Storage Access Framework</span>) اندروید با مجوزهای ماندگار پوشه و مسیرهای اختصاصی برنامه روی حافظه داخلی، کارت <span dir="ltr">SD</span> و <span dir="ltr">USB OTG</span> استفاده می‌کند و مجوز <span dir="ltr">MANAGE_EXTERNAL_STORAGE</span> درخواست نمی‌کند. برای فایل‌های تکی که مسیر مستقیم ندارند، از توصیف‌گر فایل قابل جست‌وجو (<span dir="ltr">`/proc/self/fd/&lt;fd&gt;`</span>) استفاده می‌شود تا ایمیج‌های بزرگ <span dir="ltr">50–150 GB</span> بدون بارگذاری در <span dir="ltr">RAM</span> پردازش شوند.
+- **اجرای پس‌زمینه**: کارهای طولانی تبدیل و انتقال با سرویس پیش‌زمینهٔ اندروید (<span dir="ltr">`ForgeJobService`</span>)، اعلان پیشرفت، دکمهٔ لغو مستقیم و قفل بیداری محدود اجرا می‌شوند.
+- **شبکه و <span dir="ltr">PS5</span>**: پشتیبانی از <span dir="ltr">Connect</span> (<span dir="ltr">FLINK</span>)، <span dir="ltr">SMB</span>، <span dir="ltr">FTP</span>، <span dir="ltr">NFS</span>، کشف خودکار دستگاه‌ها، ارسال <span dir="ltr">payload</span> به <span dir="ltr">elfldr</span> و نصب فایل‌های <span dir="ltr">PKG</span> روی <span dir="ltr">PS5</span> جفت‌شده. اجرای <span dir="ltr">ELF payload</span> همچنان فقط روی خود <span dir="ltr">PS5</span> انجام می‌شود، نه روی اندروید.
+- **نصب و به‌روزرسانی**: فایل <span dir="ltr">ps5-dump-forge-&lt;version&gt;-android-arm64.apk</span> را دانلود و روی دستگاه <span dir="ltr">ARM64</span> نصب کنید. توجه داشته باشید <span dir="ltr">APK</span> امضاشده با کلید موقت، روی نسخه‌ای که با کلید دیگری امضا شده به‌عنوان به‌روزرسانی نصب نمی‌شود.
+- **ساخت محلی**:
+
+<div dir="ltr" align="left">
+
+```sh
+scripts/release-android.sh
+```
+
+</div>
+
+- **محدودیت‌ها نسبت به نسخهٔ دسکتاپ**:
+  - به‌روزرسانی خودکار درون‌برنامه‌ای لینک دانلود <span dir="ltr">APK</span> جدید را در مرورگر باز می‌کند.
+  - گزینهٔ نمایش فایل در پوشهٔ دسکتاپ (<span dir="ltr">Reveal</span>) در اندروید در دسترس نیست.
+  - برخی ارائه‌دهنده‌های سند <span dir="ltr">SAF</span> (مانند فضای ابری) مسیر مستقیم سیستم فایل ارائه نمی‌دهند؛ برای تبدیل و ذخیرهٔ پوشه‌ای از حافظه داخلی، کارت <span dir="ltr">SD</span> یا <span dir="ltr">USB OTG</span> استفاده کنید.
 
 برای ساختار پروژه و قواعد فرمت‌ها <span dir="ltr">[AGENTS.md](AGENTS.md)</span> و برای سیستم طراحی رابط کاربری <span dir="ltr">[DESIGN.md](DESIGN.md)</span> را ببینید.
 

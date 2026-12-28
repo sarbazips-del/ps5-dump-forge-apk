@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
+import { setAndroidOs } from "./android";
 import { basename } from "./paths";
 import { picker, type Listing, type SavedDevices } from "./Picker";
 import type { DropEvent, Transport, Unlisten } from "./transport";
@@ -67,8 +68,9 @@ export const transport: Transport = {
   notifications: () => Promise.resolve(null),
   setNotifications: () => Promise.resolve(null),
   updateTarget: async () => {
-    const t = await invoke<{ version: string; asset: string; selfUpdate?: boolean }>("update_target");
+    const t = await invoke<{ version: string; asset: string; selfUpdate?: boolean; os?: string }>("update_target");
     selfUpdates = t.selfUpdate === true;
+    if (t.os) setAndroidOs(t.os === "android");
     return t;
   },
   startUpdate: (version) => invoke(selfUpdates ? "install_update" : "open_update", { version }),

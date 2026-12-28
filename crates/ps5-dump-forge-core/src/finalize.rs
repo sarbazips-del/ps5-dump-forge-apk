@@ -520,7 +520,12 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
 /// Nothing at `to` (in the volume's case rules), then rename; a crash leaves only the `.part`.
 // ponytail: an entry created at `to` between the check and the rename is replaced (microseconds,
 // accepted); macOS exFAT supports neither link(), RENAME_EXCL nor clonefile.
-#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+#[cfg(any(
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd"
+))]
 fn checked_rename(from: &Path, to: &Path) -> io::Result<()> {
     match to.symlink_metadata() {
         Ok(_) => return Err(io::Error::from_raw_os_error(libc::EEXIST)),
@@ -530,7 +535,7 @@ fn checked_rename(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::rename(from, to)
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
 fn missing(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::NotFound
 }
@@ -598,6 +603,16 @@ mod imp {
         use std::os::unix::ffi::OsStrExt;
         std::ffi::CString::new(path.as_os_str().as_bytes())
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path holds a NUL byte"))
+    }
+}
+
+#[cfg(target_os = "android")]
+mod imp {
+    use super::*;
+
+    /// Avoids raw `SYS_renameat2` which older Android seccomp policies can block with SIGSYS.
+    pub(super) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+        checked_rename(from, to)
     }
 }
 
@@ -673,6 +688,7 @@ mod imp {
 #[cfg(not(any(
     target_os = "macos",
     target_os = "linux",
+    target_os = "android",
     windows,
     target_os = "freebsd"
 )))]

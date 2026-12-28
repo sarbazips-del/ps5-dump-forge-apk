@@ -469,8 +469,10 @@ export async function retryJob(job: Job, dispatch: (a: Action) => void, still: (
 type Fact = "file" | "type" | "size" | "files" | "time";
 
 function kindOfPath(path: string): string {
-  const m = /\.(exfat|ffpkg|ffpfs|ffpfsc|pkg)$/i.exec(path);
-  return m ? m[1].toLowerCase() : "folder";
+  const m = /\.(exfat|ffpkg|ffpfs|ffpfsc|pkg|fpkg)$/i.exec(path);
+  if (!m) return "folder";
+  const ext = m[1].toLowerCase();
+  return ext === "fpkg" ? "pkg" : ext;
 }
 
 function outputType(r: ConvertRequest | undefined, output: string): string {
@@ -495,7 +497,7 @@ function outputType(r: ConvertRequest | undefined, output: string): string {
 
 /** A Make patch job: a base, a folder source and a `.pkg` output; a PS4 update folder's merge is told apart by core's log. */
 const makesPatch = ({ request: r, log }: Job) =>
-  !!r?.patch_base && r.format === "pkg" && !/\.pkg$/i.test(r.source) && !log.some((l) => l.startsWith("PS4 merge:"));
+  !!r?.patch_base && r.format === "pkg" && !/\.f?pkg$/i.test(r.source) && !log.some((l) => l.startsWith("PS4 merge:"));
 
 /** As label + text (the card and the copied summary alike). */
 function resultFacts(job: Job, report: JobReport, shown: (p: string) => string): [Fact, string][] {

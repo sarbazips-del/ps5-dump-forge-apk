@@ -2,6 +2,24 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import {
+  androidForgetSafUri,
+  androidOpenAppSettings,
+  androidPickFolder,
+  androidRequestNotifications,
+  androidStorageInfo,
+  androidText,
+  isAndroid,
+  type AndroidStorageInfo,
+} from "./android";
+import { AndroidPermissionModal } from "./AndroidPermissionModal";
+import {
+  diagClearLogs,
+  diagReadLogs,
+  diagShareLogs,
+  diagText,
+  type DiagLogsBundle,
+} from "./diag";
 import { api, jobNotifications, pick, runtimePlatform } from "./api";
 import { CardHead } from "./common";
 import { getChoice, type Lang, LANGS, setLang, useMessages } from "./i18n";
@@ -104,6 +122,10 @@ export function Settings(props: { shown: boolean }) {
 
       <OutputCard />
 
+      <AndroidCard shown={props.shown} />
+
+      <DiagnosticsCard shown={props.shown} />
+
       <NotificationGroup shown={props.shown} />
 
       <section className="card settings-group" aria-labelledby="s-advanced">
@@ -165,6 +187,212 @@ export function Settings(props: { shown: boolean }) {
         )}
       </section>
     </div>
+  );
+}
+
+/** Build's default output folder: empty keeps the folder of the game opened. */
+function AndroidCard(props: { shown: boolean }) {
+  const [info, setInfo] = useState<AndroidStorageInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [permModal, setPermModal] = useState(false);
+  const onAndroid = isAndroid();
+  const refresh = () => {
+    if (!onAndroid) return;
+    void androidStorageInfo().then(setInfo);
+  };
+  useEffect(() => {
+    if (onAndroid && props.shown) refresh();
+  }, [onAndroid, props.shown]);
+  if (!onAndroid) return null;
+  const at = androidText();
+  const addFolder = async () => {
+    setBusy(true);
+    try {
+      await androidPickFolder();
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const forget = async (uri: string) => {
+    setBusy(true);
+    try {
+      await androidForgetSafUri(uri);
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const askNotif = async () => {
+    await androidRequestNotifications();
+    refresh();
+  };
+  return (
+    <section className="card settings-group" aria-labelledby="s-android">
+      <CardHead icon="drive" title={at.storageTitle} id="s-android" />
+      <p className="muted hint">{at.storageHint}</p>
+      {info && (
+        <div className="settings-row">
+          <div className="settings-text">
+            <span className="settings-label">{at.deviceLabel}</span>
+            <span className="muted hint mono">{info.deviceModel} · API {info.apiLevel} · ARM64</span>
+          </div>
+          <div className="settings-buttons">
+            <button type="button" className="small" onClick={() => void androidOpenAppSettings()}>
+              {at.appSettings}
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="settings-row">
+        <div className="settings-text">
+          <span className="settings-label">{at.allFilesTitle}</span>
+          <span className="muted hint">{at.allFilesHint}</span>
+        </div>
+        <div className="settings-buttons">
+          <button
+            type="button"
+            className={info?.allFilesGranted ? "small" : "small primary"}
+            onClick={() => setPermModal(true)}
+          >
+            {info?.allFilesGranted ? at.allFilesGranted : at.allFilesGrant}
+          </button>
+        </div>
+      </div>
+      <div className="settings-row">
+        <div className="settings-text">
+          <span className="settings-label">{at.notifications}</span>
+        </div>
+        <div className="settings-buttons">
+          <button type="button" className="small" onClick={() => void askNotif()}>
+            {info?.notificationsGranted ? at.notificationsOn : at.notificationsAsk}
+          </button>
+        </div>
+      </div>
+      {permModal && (
+        <AndroidPermissionModal
+          forceOpen
+          onClose={() => {
+            setPermModal(false);
+            refresh();
+          }}
+        />
+      )}
+      <div className="settings-row">
+        <div className="settings-text">
+          <span className="settings-label">{at.grantedFolders}</span>
+          {(!info || info.safGrants.length === 0) && <span className="muted hint">{at.noGrants}</span>}
+        </div>
+        <div className="settings-buttons">
+          <button type="button" className="small primary" disabled={busy} onClick={() => void addFolder()}>
+            {at.addFolderSaf}
+          </button>
+        </div>
+      </div>
+      {info?.safGrants.map((g) => (
+        <div className="settings-row" key={g.uri}>
+          <div className="settings-text">
+            <span className="settings-label">{g.name}</span>
+            <span className="path settings-path muted">{g.path || g.uri}</span>
+          </div>
+          <div className="settings-buttons">
+            <button type="button" className="link" disabled={busy} onClick={() => void forget(g.uri)}>
+              {at.forget}
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function DiagnosticsCard(props: { shown: boolean }) {
+  const onAndroid = isAndroid();
+  const [bundle, setBundle] = useState<DiagLogsBundle | null>(null);
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const load = () => {
+    if (!onAndroid) return;
+    void diagReadLogs().then(setBundle);
+  };
+  useEffect(() => {
+    if (onAndroid && props.shown && open) load();
+  }, [onAndroid, props.shown, open]);
+  if (!onAndroid) return null;
+  const dt = diagText();
+  const copy = async () => {
+    const text = bundle?.report || "";
+    if (!text) return;
+    await navigator.clipboard?.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+  const clear = async () => {
+    await diagClearLogs();
+    load();
+  };
+  return (
+    <section className="card settings-group" aria-labelledby="s-diag">
+      <CardHead icon="scale" title={dt.title} id="s-diag" />
+      <p className="muted hint">{dt.hint}</p>
+      {bundle?.externalLogDir && (
+        <div className="settings-row">
+          <div className="settings-text">
+            <span className="settings-label">{dt.pathLabel}</span>
+            <span className="muted hint mono" style={{ wordBreak: "break-all" }}>
+              {bundle.externalLogDir}
+            </span>
+          </div>
+        </div>
+      )}
+      <div className="settings-row">
+        <div className="settings-buttons" style={{ flexWrap: "wrap", gap: 6 }}>
+          <button
+            type="button"
+            className="small primary"
+            onClick={() => {
+              const next = !open;
+              setOpen(next);
+              if (next) load();
+            }}
+          >
+            {open ? dt.hide : dt.view}
+          </button>
+          {open && (
+            <button type="button" className="small" onClick={load}>
+              {dt.refresh}
+            </button>
+          )}
+          <button type="button" className="small" disabled={!bundle?.report} onClick={() => void copy()}>
+            {copied ? dt.copied : dt.copy}
+          </button>
+          <button type="button" className="small" onClick={() => void diagShareLogs()}>
+            {dt.share}
+          </button>
+          <button type="button" className="small" onClick={() => void clear()}>
+            {dt.clear}
+          </button>
+        </div>
+      </div>
+      {open && (
+        <pre
+          className="mono"
+          style={{
+            marginTop: 8,
+            maxHeight: 320,
+            overflow: "auto",
+            padding: 10,
+            borderRadius: 8,
+            background: "rgba(0,0,0,0.3)",
+            fontSize: 11,
+            whiteSpace: "pre-wrap",
+            wordBreak: "break-word",
+          }}
+        >
+          {bundle?.report || dt.empty}
+        </pre>
+      )}
+    </section>
   );
 }
 
