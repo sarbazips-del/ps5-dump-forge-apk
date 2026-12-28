@@ -256,6 +256,26 @@
     text-overflow: ellipsis;
   }
 
+  @media (max-width: 380px) {
+    .mobile-bottom-nav {
+      left: calc(6px + env(safe-area-inset-left, 0px));
+      right: calc(6px + env(safe-area-inset-right, 0px));
+      gap: 2px;
+      padding: 5px 4px;
+    }
+
+    .mobile-bottom-item {
+      font-size: 9.8px;
+      gap: 2px;
+      padding: 4px 1px 6px;
+    }
+
+    .mobile-bottom-icon .icon {
+      width: 19px;
+      height: 19px;
+    }
+  }
+
   /* Badges inside bottom bar & drawer */
   .mobile-nav-badge {
     display: inline-flex;

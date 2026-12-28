@@ -2,6 +2,7 @@ package io.github.quer3q.ps5dumpforge
 
 import android.Manifest
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,6 +12,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
@@ -46,6 +48,8 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         private val detachedFds = java.util.concurrent.ConcurrentHashMap<String, Int>()
         @Volatile
         private var multicastLock: WifiManager.MulticastLock? = null
+        @Volatile
+        private var lifecycleRegistered = false
 
         @JvmStatic
         external fun nativeCancelJob(jobId: Long)
@@ -107,20 +111,50 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    private fun acquireMulticastLockAndLogNet() {
+    private fun acquireMulticastLock(appContext: Context) {
         try {
             if (multicastLock == null) {
-                val wifi = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
                 val lock = wifi?.createMulticastLock("forge_discovery_lock")
                 lock?.setReferenceCounted(false)
                 multicastLock = lock
             }
             if (multicastLock?.isHeld == false) {
                 multicastLock?.acquire()
-                ForgeCrashLogger.log("net", "INFO", "Acquired WifiManager.MulticastLock for discovery")
             }
         } catch (e: Exception) {
             ForgeCrashLogger.logThrowable("net", "Could not acquire MulticastLock", e)
+        }
+    }
+
+    private fun releaseMulticastLock() {
+        try {
+            if (multicastLock?.isHeld == true) {
+                multicastLock?.release()
+            }
+        } catch (e: Exception) {
+            ForgeCrashLogger.logThrowable("net", "Could not release MulticastLock", e)
+        }
+    }
+
+    private fun acquireMulticastLockAndLogNet() {
+        val appContext = activity.applicationContext
+        acquireMulticastLock(appContext)
+        if (!lifecycleRegistered) {
+            lifecycleRegistered = true
+            activity.application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityResumed(a: Activity) {
+                    if (a is MainActivity) acquireMulticastLock(a.applicationContext)
+                }
+                override fun onActivityPaused(a: Activity) {
+                    if (a is MainActivity) releaseMulticastLock()
+                }
+                override fun onActivityCreated(a: Activity, savedInstanceState: Bundle?) {}
+                override fun onActivityStarted(a: Activity) {}
+                override fun onActivityStopped(a: Activity) {}
+                override fun onActivitySaveInstanceState(a: Activity, outState: Bundle) {}
+                override fun onActivityDestroyed(a: Activity) {}
+            })
         }
         try {
             val cm = activity.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
