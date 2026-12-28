@@ -192,6 +192,67 @@ echo "--- ELF Header ---"
 echo "--- ELF NEEDED libraries ---"
 "${NDK_BIN}/llvm-readelf" -d "${SO_EXTRACT}" | grep NEEDED || true
 
+echo "--- Verifying ALL dynamic undefined symbols resolve in NDK API 26 sysroot ---"
+SYSROOT_API26="$(dirname "${NDK_BIN}")/sysroot/usr/lib/aarch64-linux-android/26"
+export SYSROOT_API26 SO_EXTRACT NDK_BIN
+python3 - <<'PY'
+import os, subprocess, sys
+from pathlib import Path
+
+so = os.environ["SO_EXTRACT"]
+ndk_bin = os.environ["NDK_BIN"]
+sysroot = Path(os.environ["SYSROOT_API26"])
+llvm_nm = str(Path(ndk_bin) / "llvm-nm")
+llvm_readelf = str(Path(ndk_bin) / "llvm-readelf")
+
+needed_out = subprocess.check_output([llvm_readelf, "-d", so], text=True)
+needed = []
+for line in needed_out.splitlines():
+    if "(NEEDED)" in line and "[" in line and "]" in line:
+        needed.append(line.split("[", 1)[1].split("]", 1)[0])
+print("NEEDED:", needed)
+
+exported = set()
+for lib in needed:
+    p = sysroot / lib
+    if not p.is_file():
+        print(f"::error::NEEDED library {lib} not found in NDK API 26 sysroot ({sysroot})!")
+        sys.exit(1)
+    out = subprocess.check_output([llvm_nm, "-D", "--defined-only", str(p)], text=True)
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 3:
+            sym = parts[2].split("@", 1)[0]
+            exported.add(sym)
+
+undef_out = subprocess.check_output([llvm_nm, "-D", "-u", so], text=True)
+missing = []
+weak_missing = []
+for line in undef_out.splitlines():
+    parts = line.split()
+    if len(parts) < 2:
+        continue
+    sym_type, sym_raw = parts[0], parts[1]
+    sym = sym_raw.split("@", 1)[0]
+    if sym in exported:
+        continue
+    if sym_type == "w":
+        weak_missing.append(sym)
+    else:
+        missing.append(f"{sym_type}:{sym}")
+
+print(f"Total missing strong symbols vs NDK API 26 NEEDED libs: {len(missing)}")
+if weak_missing:
+    print(f"Weak optional undefined symbols ({len(weak_missing)}): {weak_missing[:10]}")
+if missing:
+    msg = ", ".join(missing[:30])
+    print(f"::error title=Missing Dynamic Symbols::{len(missing)} unresolved symbols: {msg}")
+    for m in missing:
+        print("  MISSING:", m)
+    sys.exit(1)
+print("::notice title=dlopen Symbol Check::0 missing symbols against NDK API 26 sysroot")
+PY
+
 echo "--- ELF LOAD segment alignment ---"
 LOAD_ALIGN=$("${NDK_BIN}/llvm-readelf" -l "${SO_EXTRACT}" | awk '/^  LOAD/{getline; print $NF}' | sort -u | tr '\n' ' ')
 echo "PT_LOAD alignments: ${LOAD_ALIGN}"

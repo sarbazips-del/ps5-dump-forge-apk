@@ -58,14 +58,44 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
-    // Android Bionic folds pthreads into libc; provide an empty stub archive for unrar_sys's -lpthread.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        // Android Bionic folds pthreads into libc; provide an empty stub archive for unrar_sys's -lpthread.
         let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
         let stub_dir = out.join("android-stubs");
         std::fs::create_dir_all(&stub_dir).expect("create android-stubs dir");
         std::fs::write(stub_dir.join("libpthread.a"), b"!<arch>\n")
             .expect("write libpthread.a stub");
         println!("cargo:rustc-link-search=native={}", stub_dir.display());
+
+        // unrar_sys compiles 47 C++ files with `-stdlib=libc++` and `.cpp_link_stdlib(None)`.
+        // Link libc++_static + libc++abi statically into libps5_dump_forge_gui_lib.so so no
+        // C++ ABI / RTTI symbols (e.g. _ZTVN10__cxxabiv116__enum_type_infoE) are left undefined
+        // at Android dlopen() time, and no separate libc++_shared.so is required in the APK.
+        for env_key in ["ANDROID_NDK_HOME", "NDK_HOME", "ANDROID_NDK_ROOT"] {
+            if let Some(ndk) = std::env::var_os(env_key) {
+                let triple = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+                    Ok("aarch64") => "aarch64-linux-android",
+                    Ok("arm") => "arm-linux-androideabi",
+                    Ok("x86_64") => "x86_64-linux-android",
+                    Ok("x86") => "i686-linux-android",
+                    _ => "aarch64-linux-android",
+                };
+                for host in ["linux-x86_64", "darwin-x86_64", "darwin-arm64", "windows-x86_64"] {
+                    let lib_dir = std::path::PathBuf::from(&ndk)
+                        .join("toolchains/llvm/prebuilt")
+                        .join(host)
+                        .join("sysroot/usr/lib")
+                        .join(triple);
+                    if lib_dir.join("libc++_static.a").is_file() {
+                        println!("cargo:rustc-link-search=native={}", lib_dir.display());
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+        println!("cargo:rustc-link-lib=static=c++_static");
+        println!("cargo:rustc-link-lib=static=c++abi");
     }
     tauri_build::try_build(Attributes::new().app_manifest(AppManifest::new().commands(COMMANDS)))
         .expect("tauri build script failed");
