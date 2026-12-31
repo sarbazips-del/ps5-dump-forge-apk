@@ -500,31 +500,50 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
                 return
             }
             val dir = if (file.isDirectory) file else (file.parentFile ?: file)
-            val candidates = ArrayList<Intent>()
-            folderUri(dir)?.let { uri ->
-                candidates.add(Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
-                    addFlags(
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                            Intent.FLAG_ACTIVITY_NEW_TASK
-                    )
+            val candidates = ArrayList<Pair<String, Intent>>()
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_ACTIVITY_NEW_TASK
+            val docUri = folderUri(dir)
+            if (docUri != null) {
+                candidates.add("documents-view" to Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                    addFlags(flags)
                 })
-            }
-            candidates.add(Intent(Intent.ACTION_VIEW, Uri.fromFile(dir)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
-            var lastError: Exception? = null
-            for (intent in candidates) {
-                try {
-                    activity.startActivity(intent)
-                    invoke.resolve(JSObject().put("ok", true).put("path", dir.absolutePath))
-                    return
-                } catch (e: Exception) {
-                    lastError = e
+                val docId = try { DocumentsContract.getDocumentId(docUri) } catch (_: Exception) { null }
+                if (docId != null) {
+                    val treeUri = DocumentsContract.buildTreeDocumentUri(
+                        "com.android.externalstorage.documents", docId
+                    )
+                    candidates.add("documents-tree-view" to Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(treeUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                        addFlags(flags)
+                    })
+                    candidates.add("documents-picker" to Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        putExtra(DocumentsContract.EXTRA_INITIAL_URI, treeUri)
+                        addFlags(flags)
+                    })
                 }
             }
-            throw lastError ?: IllegalStateException("No file manager available")
+            val errors = ArrayList<String>()
+            for ((name, intent) in candidates) {
+                try {
+                    if (activity.packageManager.queryIntentActivities(intent, 0).isEmpty()) {
+                        errors.add("$name: no handler")
+                        continue
+                    }
+                    activity.startActivity(intent)
+                    ForgeCrashLogger.log("reveal", "INFO", "Opened folder via $name", dir.absolutePath)
+                    invoke.resolve(JSObject().put("ok", true).put("path", dir.absolutePath).put("method", name))
+                    return
+                } catch (e: Exception) {
+                    errors.add("$name: ${e.javaClass.simpleName}: ${e.message}")
+                    ForgeCrashLogger.logThrowable("reveal", "$name failed", e)
+                }
+            }
+            throw IllegalStateException(
+                errors.joinToString("; ").ifEmpty { "no compatible file manager (folderUri=${docUri})" }
+            )
         } catch (e: Exception) {
             ForgeCrashLogger.logThrowable("reveal", "Could not open folder: $raw", e)
             invoke.reject("Could not open folder: ${e.message}")
