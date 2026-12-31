@@ -26,7 +26,6 @@
     "allow-home-folder",
     "allow-bundled-ng-version",
     "allow-local-roots",
-    "allow-pick-system",
     "allow-reveal",
     "allow-open-repo",
     "allow-update-target",

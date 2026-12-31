@@ -20,7 +20,7 @@ import {
   diagText,
   type DiagLogsBundle,
 } from "./diag";
-import { api, jobNotifications, pick, runtimePlatform, web } from "./api";
+import { api, jobNotifications, pick, runtimePlatform } from "./api";
 import { CardHead } from "./common";
 import { getChoice, type Lang, LANGS, setLang, useMessages } from "./i18n";
 import type { Messages } from "./locales/en";
@@ -161,23 +161,6 @@ export function Settings(props: { shown: boolean }) {
             <span className="switch-track" aria-hidden="true" />
           </span>
         </label>
-        {!web && !isAndroid() && (
-          <label className="settings-row">
-            <span className="settings-text">
-              <span className="settings-label">{S.systemPicker}</span>
-              <span className="muted hint">{S.systemPickerHint}</span>
-            </span>
-            <span className="switch">
-              <input
-                type="checkbox"
-                className="visually-hidden"
-                checked={prefs.systemPicker}
-                onChange={(e) => setPrefs({ systemPicker: e.target.checked })}
-              />
-              <span className="switch-track" aria-hidden="true" />
-            </span>
-          </label>
-        )}
         {/* The replace switch is sent with every Build request as `replace_ampr_emu`. */}
         {ng && (
           <div className="settings-row">
