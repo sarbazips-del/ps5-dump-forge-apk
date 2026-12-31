@@ -19,15 +19,112 @@ on:
         type: string
         required: false
         default: ""
+      source_sha:
+        description: "Exact commit to build (required from validated upstream sync; optional manually)"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ inputs.release_tag || github.ref }}
+  cancel-in-progress: false
+
 env:
   CARGO_TERM_COLOR: always
+  # Tag pushes keep their tag ref. Dispatches are pinned to an exact commit so a later branch
+  # push cannot change what is built after validation. The version script verifies this SHA too.
+  RELEASE_REF: ${{ inputs.source_sha || (github.event_name == 'workflow_dispatch' && github.sha) || github.ref }}
+  FORGE_RELEASE_SHA: ${{ github.event_name == 'workflow_dispatch' && (inputs.source_sha || github.sha) || '' }}
 
 jobs:
+  meta:
+    name: Validate release source, tag, and upstream changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      cargo_ver: ${{ steps.meta.outputs.cargo_ver }}
+      source_sha: ${{ steps.meta.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          persist-credentials: false
+      - name: Check the versions and exact source commit
+        run: scripts/check-versions.sh
+      - name: Resolve tag, check collisions, and fetch matching upstream changelog
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+          PUBLISH_RELEASE: ${{ (github.event_name == 'push' && github.ref_type == 'tag') || inputs.publish_release }}
+        run: |
+          set -euo pipefail
+          cargo_ver=$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n1)
+          if [[ "$EVENT_NAME" == push && "$REF_TYPE" == tag ]]; then
+            tag="$REF_NAME"
+          elif [[ -n "$REQUESTED_TAG" ]]; then
+            tag="$REQUESTED_TAG"
+          else
+            tag="v$cargo_ver"
+          fi
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9._-]+)?$ ]]; then
+            echo "::error::Invalid release tag '$tag'; expected v<Cargo version> with an optional suffix."
+            exit 1
+          fi
+          case "$tag" in
+            "v$cargo_ver"|"v$cargo_ver"-*) ;;
+            *)
+              echo "::error::Release tag $tag does not match Cargo version $cargo_ver."
+              exit 1
+              ;;
+          esac
+          git check-ref-format "refs/tags/$tag"
+          source_sha=$(git rev-parse HEAD)
+          if [[ "$PUBLISH_RELEASE" == "true" ]]; then
+            if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
+              echo "::error::Release $tag already exists in $GH_REPO; refusing to overwrite its assets."
+              exit 1
+            fi
+          fi
+          upstream_tag="v$cargo_ver"
+          : > upstream_notes.md
+          if upstream_body=$(gh api "repos/quer3q/ps5-dump-forge/releases/tags/$upstream_tag" --jq '.body // ""' 2>/dev/null); then
+            if [[ -n "${upstream_body//[[:space:]]/}" ]]; then
+              {
+                echo "## Upstream Changelog ($upstream_tag)"
+                echo
+                printf '%s\n' "$upstream_body"
+              } > upstream_notes.md
+            fi
+          elif [[ "$tag" == "$upstream_tag" ]]; then
+            echo "::error::Upstream release $upstream_tag not found in quer3q/ps5-dump-forge; refusing to publish an unverified stable release."
+            exit 1
+          else
+            echo "::warning::Upstream release $upstream_tag not found; continuing prerelease $tag without upstream changelog."
+          fi
+          echo "Release source $source_sha, tag $tag, version $cargo_ver"
+          {
+            echo "tag=$tag"
+            echo "cargo_ver=$cargo_ver"
+            echo "source_sha=$source_sha"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: meta-upstream-notes
+          path: upstream_notes.md
+          if-no-files-found: error
+          retention-days: 3
+
   macos:
+    needs: meta
     # Per arch (arm64, x86-64; one run builds both): a .dmg of PS5 Dump Forge.app (no CLI inside)
     # and the bare CLI, ad-hoc signed. The x86-64 CLI's smoke run goes through Rosetta.
     runs-on: macos-15
@@ -35,6 +132,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
       - name: Check the versions agree (and match the tag)
         run: scripts/check-versions.sh
@@ -61,6 +159,7 @@ jobs:
           retention-days: 3
 
   windows:
+    needs: meta
     # The app (PS5 Dump Forge.exe, renamed) and the CLI as two bare .exe per arch (MSVC, built
     # natively on each runner), unsigned; the app uses the installed (Evergreen) WebView2 Runtime.
     name: windows (${{ matrix.arch }})
@@ -82,6 +181,7 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
       - name: Check the versions agree (and match the tag)
         run: scripts/check-versions.sh
@@ -103,6 +203,7 @@ jobs:
           retention-days: 3
 
   linux:
+    needs: meta
     # The AppImage itself, unsigned, one per arch, built natively on each runner (the CLI is
     # linux-musl's). ubuntu-22.04, not -latest: the app needs the build host's glibc (2.35) or newer.
     name: linux (${{ matrix.arch }})
@@ -119,6 +220,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
       - name: Check the versions agree (and match the tag)
         run: scripts/check-versions.sh
@@ -146,6 +248,7 @@ jobs:
           retention-days: 3
 
   linux-musl:
+    needs: meta
     # The CLI alone, static (x86-64 and arm64 musl; PR #57: a NAS, Alpine, an old glibc), the web UI
     # embedded for `serve`. Built in the pinned Rust's Alpine image (scripts/release-linux-musl.sh),
     # natively on each runner (the image is multi-arch).
@@ -163,6 +266,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
       - name: Check the versions agree (and match the tag)
         run: scripts/check-versions.sh
@@ -188,6 +292,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
       - name: Check the versions agree (and match the tag)
         run: scripts/check-versions.sh
@@ -205,6 +310,7 @@ jobs:
           retention-days: 3
 
   android:
+    needs: meta
     # ARM64-only (arm64-v8a / aarch64-linux-android) Tauri 2 Android RELEASE APK.
     name: android (arm64-v8a release APK)
     runs-on: ubuntu-latest
@@ -216,6 +322,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
       - name: Check the versions agree (and match the tag)
         run: scripts/check-versions.sh
@@ -261,12 +368,13 @@ jobs:
 
   publish:
     # One array entry per platform job (the windows and linux matrix legs all upload release-* artifacts).
-    needs: [macos, windows, linux, linux-musl, ps5, android]
+    needs: [meta, macos, windows, linux, linux-musl, ps5, android]
     # Publish when all core platforms succeed even if macos runner is cancelled/queued out.
     if: >-
       always() &&
       ((github.event_name == 'push' && github.ref_type == 'tag') ||
        (github.event_name == 'workflow_dispatch' && inputs.publish_release)) &&
+      needs.meta.result == 'success' &&
       needs.windows.result == 'success' &&
       needs.linux.result == 'success' &&
       needs.linux-musl.result == 'success' &&
@@ -277,25 +385,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      # The checkout is for scripts/make-payloads-json.sh and Cargo.toml's version.
+      # The checkout is for scripts/make-payloads-json.sh and an independent source check.
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
-      - name: Resolve release version and tag
-        id: meta
-        run: |
-          cargo_ver=$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n1)
-          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref_type }}" == "tag" ]]; then
-            tag="$GITHUB_REF_NAME"
-          elif [[ -n "${{ inputs.release_tag }}" ]]; then
-            tag="${{ inputs.release_tag }}"
-          else
-            tag="v$cargo_ver"
-          fi
-          ver="${tag#v}"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "ver=$ver" >> "$GITHUB_OUTPUT"
-          echo "cargo_ver=$cargo_ver" >> "$GITHUB_OUTPUT"
+      - name: Recheck the versions and exact source commit
+        run: scripts/check-versions.sh
+      # Download the matching upstream changelog resolved in meta.
+      - uses: actions/download-artifact@v8
+        with:
+          name: meta-upstream-notes
+          path: .
       # Every platform job uploads a `release-*` artifact; merge them all into dist/.
       - uses: actions/download-artifact@v8
         with:
@@ -305,11 +406,12 @@ jobs:
       - name: Recompute SHA256SUMS over every platform's files
         env:
           MACOS_RESULT: ${{ needs.macos.result }}
+          BIN_VER: ${{ needs.meta.outputs.cargo_ver }}
         run: |
           cd dist
           rm -f SHA256SUMS
           # Require all 10 core standalone binaries; include the 4 macOS binaries when macos succeeded.
-          ver="${{ steps.meta.outputs.cargo_ver }}"
+          ver="$BIN_VER"
           {
             for a in arm64 x86-64; do
               if [[ "$MACOS_RESULT" == "success" ]]; then
@@ -333,17 +435,28 @@ jobs:
       # The catalog for ps5-payload-manager: this release's .elf and its SHA-256. It is written
       # after SHA256SUMS and the check above, so neither lists it (it is not a binary).
       - name: Write payloads.json
-        run: scripts/make-payloads-json.sh "dist/ps5-dump-forge-${{ steps.meta.outputs.cargo_ver }}-ps5.elf" dist/payloads.json
+        env:
+          BIN_VER: ${{ needs.meta.outputs.cargo_ver }}
+          PAYLOADS_TAG: ${{ needs.meta.outputs.tag }}
+        run: scripts/make-payloads-json.sh "dist/ps5-dump-forge-$BIN_VER-ps5.elf" dist/payloads.json
       # gh is preinstalled on the runner; uploads every standalone binary unzipped directly to the Release.
       - name: Publish the GitHub Release (standalone unzipped files)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          REL_TAG: ${{ steps.meta.outputs.tag }}
-          BIN_VER: ${{ steps.meta.outputs.cargo_ver }}
+          REL_TAG: ${{ needs.meta.outputs.tag }}
+          BIN_VER: ${{ needs.meta.outputs.cargo_ver }}
+          SOURCE_SHA: ${{ needs.meta.outputs.source_sha }}
           MACOS_RESULT: ${{ needs.macos.result }}
         run: |
+          set -euo pipefail
           {
+            if [[ -s upstream_notes.md ]]; then
+              cat upstream_notes.md
+              echo
+              echo "---"
+              echo
+            fi
             echo "Every download is a single standalone file (no .zip archive): app, CLI, PS5 payload (.elf), or Android ARM64 (.apk)."
             if [[ "$MACOS_RESULT" != "success" ]]; then
               echo
@@ -370,11 +483,23 @@ jobs:
               echo "Test release: not every format has been tested on a console yet. Keep the original dump." ;;
             esac
           } > notes.md
-          pre=; case "$REL_TAG" in *-*) pre=--prerelease ;; esac
-          if gh release view "$REL_TAG" >/dev/null 2>&1; then
-            gh release upload "$REL_TAG" dist/* --clobber
-            gh release edit "$REL_TAG" --title "PS5 Dump Forge $REL_TAG" --notes-file notes.md --draft=false
-          else
-            gh release create "$REL_TAG" dist/* $pre \
-              --target "$GITHUB_SHA" --title "PS5 Dump Forge $REL_TAG" --notes-file notes.md
+          pre=(); case "$REL_TAG" in *-*) pre=(--prerelease) ;; esac
+          # Reusing a tag is safe only when it already names this exact source. Never move a tag
+          # or clobber an existing release's assets; a retry needs a new, unique tag instead.
+          tag_lines=$(git ls-remote origin "refs/tags/$REL_TAG" "refs/tags/$REL_TAG^{}")
+          if [[ -n "$tag_lines" ]]; then
+            existing_sha=$(printf '%s\n' "$tag_lines" | awk -v ref="refs/tags/$REL_TAG^{}" '$2 == ref {print $1}')
+            if [[ -z "$existing_sha" ]]; then
+              existing_sha=$(printf '%s\n' "$tag_lines" | awk -v ref="refs/tags/$REL_TAG" '$2 == ref {print $1}')
+            fi
+            if [[ "$existing_sha" != "$SOURCE_SHA" ]]; then
+              echo "::error::Tag $REL_TAG already points to $existing_sha, not the validated source $SOURCE_SHA."
+              exit 1
+            fi
           fi
+          if gh release view "$REL_TAG" >/dev/null 2>&1; then
+            echo "::error::Release $REL_TAG already exists; refusing to overwrite its assets. Choose a new tag."
+            exit 1
+          fi
+          gh release create "$REL_TAG" dist/* "${pre[@]}" \
+            --target "$SOURCE_SHA" --title "PS5 Dump Forge $REL_TAG" --notes-file notes.md

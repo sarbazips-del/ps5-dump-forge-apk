@@ -74,7 +74,17 @@ jobs:
         if: ${{ success() && (steps.check.outputs.has_update == 'true' || inputs.force_release) }}
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          # With no release_tag input, release.yml uses v<Cargo.toml version> from the merged
-          # main. Do not reuse upstream's latest tag: it can be stale or already exist here.
-          gh workflow run release.yml --ref main -f publish_release=true
+          set -euo pipefail
+          source_sha=$(git rev-parse HEAD)
+          cargo_ver=$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n1)
+          tag="v$cargo_ver"
+          if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1 \
+            || git ls-remote --exit-code origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "::notice::Release/tag $tag already exists in $GH_REPO while source is $source_sha; skipping automatic release until upstream bumps its version."
+            exit 0
+          fi
+          echo "Triggering Release $tag for exact source $source_sha"
+          gh workflow run release.yml --ref main \
+            -f publish_release=true -f release_tag="$tag" -f source_sha="$source_sha"

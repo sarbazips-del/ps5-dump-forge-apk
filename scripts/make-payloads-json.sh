@@ -31,6 +31,13 @@ asset=ps5-dump-forge-$version-ps5.elf
 repo=${GITHUB_REPOSITORY:-quer3q/ps5-dump-forge}
 [[ $repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] ||
   { echo "make-payloads-json.sh: odd repository '$repo'" >&2; exit 1; }
+tag=${PAYLOADS_TAG:-v$version}
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z._-]+)?$ ]] ||
+  { echo "make-payloads-json.sh: odd PAYLOADS_TAG '$tag'" >&2; exit 1; }
+case "$tag" in
+  "v$version"|"v$version"-*) ;;
+  *) echo "make-payloads-json.sh: PAYLOADS_TAG '$tag' does not match version '$version'" >&2; exit 1 ;;
+esac
 date=${PAYLOADS_DATE:-$(date -u +%F)}
 [[ $date =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ||
   { echo "make-payloads-json.sh: PAYLOADS_DATE '$date' is not YYYY-MM-DD" >&2; exit 1; }
@@ -45,8 +52,8 @@ printf '%s\n' \
   '      "id": "ps5-dump-forge",' \
   '      "name": "PS5 Dump Forge",' \
   '      "filename": "ps5-dump-forge.elf",' \
-  "      \"url\": \"https://github.com/$repo/releases/download/v$version/$asset\"," \
-  "      \"version\": \"v$version\"," \
+  "      \"url\": \"https://github.com/$repo/releases/download/$tag/$asset\"," \
+  "      \"version\": \"$tag\"," \
   "      \"last_update\": \"$date\"," \
   '      "description": "Converts and edits PS5 game dumps (folders, exfat, ffpkg, ffpfs, ffpfsc, FPKG, archives) and packs them into zstd or LZ4 asset packs. The web UI opens on port 8095.",' \
   '      "category": "Utilities & Tools",' \
