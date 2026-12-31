@@ -133,7 +133,12 @@ if [[ "$upstream_contained" == true && "$base_sha" == "$upstream_sha" && "$FORCE
   exit 0
 fi
 
-emit has_update true
+if [[ "$upstream_contained" == false || "$base_sha" != "$upstream_sha" ]]; then
+  emit has_update true
+else
+  # FORCE_VALIDATE can intentionally continue without an upstream delta.
+  emit has_update false
+fi
 if [[ "$upstream_contained" == false ]] && ! git merge-base "$target_sha" "$upstream_sha" >/dev/null; then
   fail "Upstream and $TARGET_REF have no merge base; refusing to create an unrelated-history merge."
 fi

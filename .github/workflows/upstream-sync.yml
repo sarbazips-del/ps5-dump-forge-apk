@@ -209,6 +209,13 @@ jobs:
           if gh release view "$base_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             tag="v${cargo_ver}-sync-${source_sha:0:12}"
           fi
+          # Dispatch uses the branch name, so re-check that it still names the validated
+          # commit. Refuse to build a newer, unvalidated head if somebody pushed after sync.
+          latest_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/$TARGET_REF" --jq .commit.sha)
+          if [[ "$latest_sha" != "$source_sha" ]]; then
+            echo "::error::$TARGET_REF moved to $latest_sha after validation ($source_sha); release was not triggered."
+            exit 1
+          fi
           echo "Triggering Release with tag $tag for source $source_sha"
           gh workflow run release.yml --ref "$TARGET_REF" \
             -f publish_release=true -f release_tag="$tag"
