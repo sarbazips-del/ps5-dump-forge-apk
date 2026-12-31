@@ -8,6 +8,8 @@
 #   PUSH=true|false                (default: false; never uses force-push)
 #   VALIDATE=true|false            (default: true)
 #   VALIDATE_CARGO=true|false      (default: false; also run fmt and cargo check)
+#   VALIDATE_ANDROID=true|false    (default: false; also build/verify the ARM64 APK)
+#   FORCE_VALIDATE=true|false      (default: false; validate even when already synchronized)
 #
 # The desktop entry point (main.rs) follows upstream. The Android/library entry point (lib.rs)
 # contains fork customizations, so it is reconciled with a three-way merge:
@@ -33,6 +35,8 @@ TARGET_REF=${TARGET_REF:-main}
 PUSH=${PUSH:-false}
 VALIDATE=${VALIDATE:-true}
 VALIDATE_CARGO=${VALIDATE_CARGO:-false}
+VALIDATE_ANDROID=${VALIDATE_ANDROID:-false}
+FORCE_VALIDATE=${FORCE_VALIDATE:-false}
 OUTPUT_FILE=${GITHUB_OUTPUT:-}
 MAIN_PATH=app/src-tauri/src/main.rs
 LIB_PATH=app/src-tauri/src/lib.rs
@@ -63,6 +67,10 @@ git check-ref-format --branch "$TARGET_REF" >/dev/null 2>&1 \
 [[ "$VALIDATE" == true || "$VALIDATE" == false ]] || fail "VALIDATE must be true or false"
 [[ "$VALIDATE_CARGO" == true || "$VALIDATE_CARGO" == false ]] \
   || fail "VALIDATE_CARGO must be true or false"
+[[ "$VALIDATE_ANDROID" == true || "$VALIDATE_ANDROID" == false ]] \
+  || fail "VALIDATE_ANDROID must be true or false"
+[[ "$FORCE_VALIDATE" == true || "$FORCE_VALIDATE" == false ]] \
+  || fail "FORCE_VALIDATE must be true or false"
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] \
   || fail "The checkout has tracked changes; commit or stash them before syncing."
 
@@ -116,7 +124,7 @@ fi
 
 # Nothing to do only when both Git ancestry and the Android reconciliation base are current.
 # The second condition is important after GitHub's native Sync fork button.
-if [[ "$upstream_contained" == true && "$base_sha" == "$upstream_sha" ]]; then
+if [[ "$upstream_contained" == true && "$base_sha" == "$upstream_sha" && "$FORCE_VALIDATE" != true ]]; then
   emit has_update false
   emit merge_sha "$target_sha"
   emit pushed false
@@ -254,6 +262,12 @@ if [[ "$VALIDATE" == true ]]; then
     cargo fmt --all -- --check
     cargo check -p ps5-dump-forge-gui --all-targets --locked
   fi
+  if [[ "$VALIDATE_ANDROID" == true ]]; then
+    [[ -n "${ANDROID_HOME:-}" ]] || fail "VALIDATE_ANDROID=true requires ANDROID_HOME and the Android SDK/NDK."
+    [[ -n "${ANDROID_NDK_HOME:-}" ]] || fail "VALIDATE_ANDROID=true requires ANDROID_NDK_HOME."
+    echo "=== Validating the customized Android ARM64 APK before any push ==="
+    scripts/release-android.sh
+  fi
 fi
 
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] \
@@ -267,7 +281,7 @@ latest_target=$(git rev-parse --verify "refs/remotes/origin/${TARGET_REF}")
   || fail "$TARGET_REF moved during validation; no push was attempted. Run sync again."
 
 pushed=false
-if [[ "$PUSH" == true ]]; then
+if [[ "$PUSH" == true && "$merge_sha" != "$target_sha" ]]; then
   git -C "$worktree" push origin "HEAD:refs/heads/${TARGET_REF}"
   pushed=true
 fi

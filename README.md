@@ -243,9 +243,10 @@ present. An overlap that cannot be merged safely stops the run without pushing; 
 overwritten.
 
 For a validated update, open **Actions → Upstream Sync & Auto Release → Run workflow** and leave **target
-ref** as `main`. **Dry run** validates the merge without pushing or publishing. A real run merges and
-reconciles in a temporary worktree, validates the result, refuses conflicts and non-fast-forward races, and
-never uses force-push or an ours/theirs overwrite. A successful push can trigger the standalone multi-platform
+ref** as `main`. **Dry run** validates the merge and the customized Android ARM64 APK without pushing or
+publishing (including when already up to date). A real run merges and reconciles in a temporary worktree,
+validates the result, refuses conflicts and non-fast-forward races, and never uses force-push or an
+ours/theirs overwrite. A successful push can trigger the standalone multi-platform
 release workflow. The workflow runs every six hours on the default branch. GitHub's native **Sync fork**
 button is a different, server-side merge and may still report a conflict; use the Actions button for the
 validated reconciliation.
