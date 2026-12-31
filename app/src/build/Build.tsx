@@ -516,15 +516,17 @@ export function Build(props: {
   const short = needed !== null && !!outDir && freeHere !== null && freeHere < needed;
   const reason = blocks[0] ?? shownError ?? out.named.error;
 
+  const activeStarted = started && props.jobs.some((j) => j.result === null) ? started : null;
+
   return (
     <div className="screen build" ref={screen}>
       <div className="build-steps">
         {/* Always mounted, so its text is announced; above the emptied source card, where it is seen. */}
         <p className="muted build-queued" role="status" tabIndex={-1} ref={startedRef}>
-          {started && (
+          {activeStarted && (
             <>
               <Icon name="check" />
-              <span>{started.waits ? bm.queued : bm.started(started.name)}</span>
+              <span>{activeStarted.waits ? bm.queued : bm.started(activeStarted.name)}</span>
               {props.onQueue && (
                 <button type="button" className="link" onClick={props.onQueue}>
                   {bm.openQueue}

@@ -132,11 +132,12 @@ html[data-theme="light"] .job-cover-pct {
   }
   .queue-filter::-webkit-scrollbar { display: none; }
   .queue-filter .kind-chip { flex: 0 0 auto; white-space: nowrap; }
-  .job-shell { gap: 10px; }
+  .job-shell { flex-direction: column; gap: 10px; }
   .job-cover-frame { width: 54px; height: 54px; border-radius: 15px; padding: 2.5px; }
   .job-cover-inner { border-radius: 12.5px; }
   .job-head { gap: 6px 8px; }
-  .job-actions { width: 100%; margin-inline-start: 0; margin-top: 2px; }
+  .job-actions { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; margin-inline-start: 0; margin-top: 2px; }
+  .job-actions > button { flex: 1 1 0; justify-content: center; }
 }
 
 /* Status line: the pill, then the stage's percent, speed, time left and time in the step; a

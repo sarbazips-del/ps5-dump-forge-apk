@@ -719,7 +719,7 @@ function RailNav(props: {
   );
 }
 
-const REPO = "https://github.com/quer3q/ps5-dump-forge";
+const REPO = "https://github.com/sarbazips-del/ps5-dump-forge-apk";
 
 /** A link in the http build; in the app, the default browser (a link would open inside its window). */
 function GitHubLink() {

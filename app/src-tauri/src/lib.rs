@@ -616,7 +616,7 @@ async fn reveal(app: AppHandle, id: JobId) -> Result<(), String> {
 /// A fixed URL, so the webview can't have anything else opened.
 #[tauri::command]
 async fn open_repo(app: AppHandle) -> Result<(), String> {
-    open_url(&app, "https://github.com/quer3q/ps5-dump-forge")
+    open_url(&app, "https://github.com/sarbazips-del/ps5-dump-forge-apk")
 }
 
 /// The version, this build's release asset name (`{v}` the version), and whether this build
