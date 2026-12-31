@@ -1748,11 +1748,46 @@ html, body, #root, .app {
     gap: 10px;
   }
   .settings-buttons {
+    display: flex;
     flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+  .settings-buttons > button {
+    flex: 1 1 auto;
+    justify-content: center;
+    text-align: center;
   }
   .modal.card {
     max-width: calc(100vw - 24px);
     max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     overflow-y: auto;
+  }
+}
+
+@media (max-width: 699px) {
+  .screen p,
+  .screen .muted,
+  .card p,
+  .card .muted {
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+  .actions,
+  .button-row,
+  .build-actions,
+  .modal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+  .actions > button,
+  .button-row > button,
+  .build-actions > button,
+  .modal-actions > button {
+    flex: 1 1 auto;
+    justify-content: center;
+    text-align: center;
   }
 }
