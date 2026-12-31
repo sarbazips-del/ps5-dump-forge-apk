@@ -23,7 +23,6 @@ const COMMANDS: &[&str] = &[
     "home_folder",
     "bundled_ng_version",
     "local_roots",
-    "pick_system",
     "reveal",
     "open_repo",
     "update_target",
