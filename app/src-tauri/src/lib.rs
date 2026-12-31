@@ -1,8 +1,4 @@
 //! PS5 Dump Forge: the Tauri shell over `ps5-dump-forge-core`; all file access stays in these commands (`build.rs`, `capabilities/default.json`).
-//!
-//! Android enters through `run()` below. The desktop binary uses upstream's `main.rs` directly.
-//! `scripts/sync-upstream.sh` three-way merges upstream changes into this customized library;
-//! the recorded base is in `lib.rs.upstream-base`. Do not replace this file wholesale.
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
