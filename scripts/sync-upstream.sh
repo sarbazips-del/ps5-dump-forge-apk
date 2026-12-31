@@ -186,10 +186,12 @@ if ! cmp -s "$tmp_dir/reconciled-lib.rs" "$LIB_PATH"; then
 fi
 printf '%s\n' "$upstream_sha" > "$BASE_PATH"
 
-# Textual merging is not enough: reject a result that dropped an upstream command or one of the
-# native Android/diagnostic commands. This catches stale entry points before anything is pushed.
+# Textual merging is not enough: reject a result that dropped an upstream or native Android /
+# diagnostic command, its invoke_handler registration, or its build/capability permission. This
+# catches a stale entry point before anything is pushed.
 command -v python3 >/dev/null 2>&1 || fail "python3 is required to validate Tauri entry points."
 python3 - "$MAIN_PATH" "$LIB_PATH" <<'PY'
+import json
 import re
 import sys
 from pathlib import Path
@@ -214,8 +216,18 @@ def commands(path: Path) -> set[str]:
                 break
     return found
 
+def registrations(path: Path) -> set[str]:
+    text = path.read_text()
+    match = re.search(r"\.invoke_handler\(\s*tauri::generate_handler!\[(.*?)\]\s*\)", text, re.S)
+    if not match:
+        return set()
+    body = re.sub(r"/\*.*?\*/|//[^\n]*", "", match.group(1), flags=re.S)
+    return set(re.findall(r"(?:[A-Za-z_]\w*::)*([A-Za-z_]\w*)", body))
+
 main_commands = commands(main_path)
 lib_commands = commands(lib_path)
+main_registered = registrations(main_path)
+lib_registered = registrations(lib_path)
 required_android = {
     "android_forget_saf_uri",
     "android_open_app_settings",
@@ -229,19 +241,63 @@ required_android = {
     "diag_share_logs",
     "diag_write_event",
 }
+problems: list[str] = []
 missing_upstream = sorted(main_commands - lib_commands)
 missing_android = sorted(required_android - lib_commands)
-if missing_upstream or missing_android:
-    if missing_upstream:
-        print("::error::Android entry point is missing upstream commands: " + ", ".join(missing_upstream), file=sys.stderr)
-    if missing_android:
-        print("::error::Android entry point lost required commands: " + ", ".join(missing_android), file=sys.stderr)
-    sys.exit(1)
+missing_upstream_handlers = sorted(main_registered - lib_registered)
+unregistered_library = sorted(lib_commands - lib_registered)
+if missing_upstream:
+    problems.append("Android entry point is missing upstream commands: " + ", ".join(missing_upstream))
+if missing_android:
+    problems.append("Android entry point lost required commands: " + ", ".join(missing_android))
+if missing_upstream_handlers:
+    problems.append("Android invoke_handler is missing upstream registrations: " + ", ".join(missing_upstream_handlers))
+if unregistered_library:
+    problems.append("Android commands are not registered in invoke_handler: " + ", ".join(unregistered_library))
+if not main_registered or not lib_registered:
+    problems.append("Could not read both Tauri invoke_handler registration lists")
+
+# A textual merge can retain a function while dropping its runtime registration or permission.
+# The customized library, build-script manifest, and capability must describe the same IPC surface.
+build_text = Path("app/src-tauri/build.rs").read_text()
+build_match = re.search(r"const COMMANDS:\s*&\[&str\]\s*=\s*&\[(.*?)\];", build_text, re.S)
+if not build_match:
+    problems.append("Could not read the COMMANDS manifest in app/src-tauri/build.rs")
+    build_commands: set[str] = set()
+else:
+    build_body = re.sub(r"/\*.*?\*/|//[^\n]*", "", build_match.group(1), flags=re.S)
+    build_commands = set(re.findall(r'"([A-Za-z_]\w*)"', build_body))
+    missing_build = sorted(lib_registered - build_commands)
+    stale_build = sorted(build_commands - lib_registered)
+    if missing_build:
+        problems.append("build.rs COMMANDS is missing registrations: " + ", ".join(missing_build))
+    if stale_build:
+        problems.append("build.rs COMMANDS has stale entries: " + ", ".join(stale_build))
+
+capability = json.loads(Path("app/src-tauri/capabilities/default.json").read_text())
+capability_commands = {
+    permission[len("allow-"):].replace("-", "_")
+    for permission in capability.get("permissions", [])
+    if permission.startswith("allow-")
+}
+missing_capability = sorted(lib_registered - capability_commands)
+stale_capability = sorted(capability_commands - lib_registered)
+if missing_capability:
+    problems.append("capabilities/default.json is missing allow permissions: " + ", ".join(missing_capability))
+if stale_capability:
+    problems.append("capabilities/default.json has stale allow permissions: " + ", ".join(stale_capability))
+
 lib_text = lib_path.read_text()
 if "tauri::mobile_entry_point" not in lib_text or not re.search(r"pub\s+fn\s+run\s*\(", lib_text):
-    print("::error::Android mobile entry point run() is missing", file=sys.stderr)
+    problems.append("Android mobile entry point run() is missing")
+if problems:
+    for problem in problems:
+        print("::error::" + problem, file=sys.stderr)
     sys.exit(1)
-print(f"Entry-point commands OK: {len(main_commands)} upstream, {len(lib_commands)} Android/library")
+print(
+    f"Entry-point IPC OK: {len(main_commands)} upstream commands, "
+    f"{len(lib_commands)} library commands, {len(lib_registered)} registered/permitted"
+)
 PY
 
 # Include the reconciliation in the same merge commit when possible. If upstream was already

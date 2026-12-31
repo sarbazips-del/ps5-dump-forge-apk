@@ -217,7 +217,7 @@ No `armeabi-v7a`, `x86`, `x86_64`, or multi-ABI universal APKs are shipped.
 - **Minimum Android version**: Android 8.0 (API 26)
 - **Package identifier**: `io.github.quer3q.ps5dumpforge` (desktop identifier stays `io.github.quer3q.ps5-dump-forge`)
 - **Architecture**: `arm64-v8a` only (ELF64 AArch64 native Rust engine)
-- **Storage & USB OTG**: Uses Android **Storage Access Framework (SAF)** with persisted folder permissions (`takePersistableUriPermission`) and app-specific external storage directories (internal, SD card, USB OTG). Does **not** request `MANAGE_EXTERNAL_STORAGE`. Single document picks fall back to seekable file descriptors (`/proc/self/fd/<fd>`) so large images are streamed rather than copied into RAM.
+- **Storage & USB OTG**: Uses Android **Storage Access Framework (SAF)** with persisted folder permissions (`takePersistableUriPermission`) and app-specific external storage directories (internal, SD card, USB OTG). Optional **All Files Access** (`MANAGE_EXTERNAL_STORAGE`) enables direct shared-storage browsing. Single document picks fall back to seekable file descriptors (`/proc/self/fd/<fd>`) so large images are streamed rather than copied into RAM.
 - **Background jobs**: Active conversions and transfers run under an Android foreground service (`ForgeJobService`, `dataSync`) with progress notifications, a direct Cancel action, and a bounded wake lock.
 - **Network & PS5**: Full LAN support for Connect (FLINK), SMB, FTP, NFS, device discovery (Wi-Fi multicast), sending PS5 ELF payloads to a console's `elfldr`, and installing `.pkg` files on a paired PS5. PS5 ELF payloads always execute remotely on the PS5, never on Android.
 - **Install & update**: Download `ps5-dump-forge-<version>-android-arm64.apk` and install it on an ARM64 Android device (enable "Install unknown apps" if prompted). Builds signed with a persistent release keystore (`ANDROID_KEYSTORE_BASE64`) update in place; APKs signed with a temporary test key cannot update over a build signed with a different key.
@@ -238,16 +238,17 @@ Keep the upstream and Android entry points aligned: `app/src-tauri/src/main.rs` 
 while `app/src-tauri/src/lib.rs` is the Android/library entry point that retains SAF, native storage, mobile
 navigation, and diagnostics. `scripts/sync-upstream.sh` records the last upstream base in
 `lib.rs.upstream-base` and three-way merges new `main.rs` changes into the customized `lib.rs`, rather than
-leaving two independently drifting copies. It also checks that upstream and required Android commands remain
-present. An overlap that cannot be merged safely stops the run without pushing; neither version is silently
-overwritten.
+leaving two independently drifting copies. It also checks upstream and required Android commands, their
+`invoke_handler` registrations, and their build/capability permissions. An overlap that cannot be merged
+safely stops the run without pushing; neither version is silently overwritten.
 
 For a validated update, open **Actions → Upstream Sync & Auto Release → Run workflow** and leave **target
 ref** as `main`. **Dry run** validates the merge and the customized Android ARM64 APK without pushing or
 publishing (including when already up to date). A real run merges and reconciles in a temporary worktree,
 validates the result, refuses conflicts and non-fast-forward races, and never uses force-push or an
-ours/theirs overwrite. A successful push can trigger the standalone multi-platform
-release workflow. The workflow runs every six hours on the default branch. GitHub's native **Sync fork**
+ours/theirs overwrite. A successful push can trigger the standalone multi-platform release workflow, pinned
+to the exact validated SHA. Release tags must match the project version; existing releases are never
+overwritten and tags are never moved. The workflow runs every six hours on the default branch. GitHub's native **Sync fork**
 button is a different, server-side merge and may still report a conflict; use the Actions button for the
 validated reconciliation.
 

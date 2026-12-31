@@ -8,7 +8,7 @@ name: Upstream Sync & Auto Release
 # Git ancestry and the Android reconciliation base rather than release tags, validates a temporary
 # merge, and only then pushes main. The sync script also three-way merges main.rs into the
 # customized Android lib.rs and builds/verifies the ARM64 APK before any push. A successful push
-# triggers release.yml for standalone platform files (no zip archives).
+# triggers release.yml at the exact validated SHA for standalone platform files (no zip archives).
 on:
   schedule:
     - cron: "0 */6 * * *"
@@ -93,6 +93,10 @@ jobs:
     if: needs.check.outputs.has_update == 'true' || inputs.dry_run == true
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # The merge runs in a detached /tmp worktree. Keep Cargo output in the checkout so the
+      # following cache actually retains ARM64 artifacts instead of caching an empty directory.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     outputs:
       merge_sha: ${{ steps.merge.outputs.merge_sha }}
       pushed: ${{ steps.merge.outputs.pushed }}
@@ -175,47 +179,54 @@ jobs:
         run: scripts/sync-upstream.sh
 
   release:
-    name: Trigger full standalone multi-platform Release build
+    name: Validate release target and trigger standalone builds
     needs: [check, sync]
     if: >-
       always() &&
       !cancelled() &&
       !failure() &&
-      inputs.dry_run != true &&
-      (inputs.force_release || needs.sync.outputs.pushed == 'true')
+      (inputs.dry_run == true || inputs.force_release || needs.sync.outputs.pushed == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout merged target
+      - name: Checkout the exact validated target
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.target_ref || 'main' }}
+          ref: ${{ needs.sync.outputs.merge_sha || needs.check.outputs.target_sha }}
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Choose an immutable tag and trigger Release
+      - name: Validate the release tag and trigger Release
         env:
           GH_TOKEN: ${{ github.token }}
           CHECK_SHA: ${{ needs.check.outputs.target_sha }}
           SYNC_SHA: ${{ needs.sync.outputs.merge_sha }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
         run: |
           set -euo pipefail
           cargo_ver=$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n1)
-          source_sha="${SYNC_SHA:-$CHECK_SHA}"
+          expected_sha="${SYNC_SHA:-$CHECK_SHA}"
+          source_sha=$(git rev-parse HEAD)
+          [[ "$source_sha" == "$expected_sha" ]] || {
+            echo "::error::Release checkout $source_sha does not match validated source $expected_sha."
+            exit 1
+          }
           base_tag="v$cargo_ver"
           tag="$base_tag"
-          # Never clobber an existing stable release when upstream main advances without a
-          # version bump. The sync tag is unique to the validated merge and is a prerelease.
-          if gh release view "$base_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          # Never reuse an existing stable tag when upstream advances without a version bump.
+          # The sync tag is unique to the validated merge and is a prerelease.
+          if gh release view "$base_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || git ls-remote --exit-code origin "refs/tags/$base_tag" >/dev/null 2>&1; then
             tag="v${cargo_ver}-sync-${source_sha:0:12}"
           fi
-          # Dispatch uses the branch name, so re-check that it still names the validated
-          # commit. Refuse to build a newer, unvalidated head if somebody pushed after sync.
           latest_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/$TARGET_REF" --jq .commit.sha)
           if [[ "$latest_sha" != "$source_sha" ]]; then
-            echo "::error::$TARGET_REF moved to $latest_sha after validation ($source_sha); release was not triggered."
-            exit 1
+            echo "::warning::$TARGET_REF moved to $latest_sha; Release remains pinned to validated source $source_sha."
           fi
-          echo "Triggering Release with tag $tag for source $source_sha"
+          if [[ "$DRY_RUN" == true ]]; then
+            echo "Dry run: release source $source_sha and tag $tag validated; dispatch skipped."
+            exit 0
+          fi
+          echo "Triggering Release with tag $tag for exact source $source_sha"
           gh workflow run release.yml --ref "$TARGET_REF" \
-            -f publish_release=true -f release_tag="$tag"
+            -f publish_release=true -f release_tag="$tag" -f source_sha="$source_sha"
