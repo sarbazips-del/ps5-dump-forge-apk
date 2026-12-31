@@ -217,6 +217,12 @@ scripts/release-android.sh
   - گزینهٔ نمایش فایل در پوشهٔ دسکتاپ (<span dir="ltr">Reveal</span>) در اندروید در دسترس نیست.
   - برخی ارائه‌دهنده‌های سند <span dir="ltr">SAF</span> (مانند فضای ابری) مسیر مستقیم سیستم فایل ارائه نمی‌دهند؛ برای تبدیل و ذخیرهٔ پوشه‌ای از حافظه داخلی، کارت <span dir="ltr">SD</span> یا <span dir="ltr">USB OTG</span> استفاده کنید.
 
+## هماهنگ‌سازی این فورک اندروید
+
+برای به‌روزرسانی معتبر، از مسیر <span dir="ltr">Actions → Upstream Sync & Auto Release → Run workflow</span> استفاده کنید و <span dir="ltr">target ref</span> را روی <span dir="ltr">main</span> بگذارید. گزینهٔ <span dir="ltr">Dry run</span> فقط ادغام را اعتبارسنجی می‌کند و چیزی را push یا منتشر نمی‌کند. اجرای واقعی با <span dir="ltr">scripts/sync-upstream.sh</span> در یک worktree موقت ادغام و اعتبارسنجی را انجام می‌دهد؛ در صورت conflict یا تغییر هم‌زمان branch متوقف می‌شود و از force-push یا جایگزینی بی‌سروصدا با نسخهٔ خودی/بالادستی استفاده نمی‌کند. پس از push موفق می‌تواند ساخت release مستقل چندسکویی آغاز شود.
+
+فایل <span dir="ltr">app/src-tauri/src/main.rs</span> نقطهٔ ورود دسکتاپ و <span dir="ltr">lib.rs</span> نقطهٔ ورود اندروید است که SAF، انتخاب‌گر بومی حافظه، ناوبری موبایل و diagnostics را نگه می‌دارد. اسکریپت sync پایهٔ آخرین هماهنگ‌سازی را در <span dir="ltr">lib.rs.upstream-base</span> ثبت می‌کند و تغییرات جدید <span dir="ltr">main.rs</span> را با three-way merge به <span dir="ltr">lib.rs</span> سفارشی منتقل می‌کند؛ سپس وجود commandهای upstream و اندروید را بررسی می‌کند. اگر تداخل به‌صورت امن قابل ادغام نباشد، اجرا بدون push متوقف می‌شود و هیچ‌کدام از نسخه‌ها بی‌سروصدا overwrite نمی‌شوند. دکمهٔ native گیت‌هاب <span dir="ltr">Sync fork</span> یک ادغام جداگانهٔ سمت سرور است و ممکن است هنوز conflict گزارش کند؛ برای reconciliation اعتبارسنجی‌شده از دکمهٔ Actions استفاده کنید.
+
 برای ساختار پروژه و قواعد فرمت‌ها <span dir="ltr">[AGENTS.md](AGENTS.md)</span> و برای سیستم طراحی رابط کاربری <span dir="ltr">[DESIGN.md](DESIGN.md)</span> را ببینید.
 
 ## سپاسگزاری

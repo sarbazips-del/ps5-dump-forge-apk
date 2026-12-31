@@ -232,6 +232,24 @@ No `armeabi-v7a`, `x86`, `x86_64`, or multi-ABI universal APKs are shipped.
   - Some third-party SAF document providers (e.g. cloud drives) do not expose a direct filesystem path for directory-wide browsing or multi-file output; use internal storage, SD card, USB OTG, or app-specific storage folders.
   - Hardware thermals and available internal storage on phones may limit sustained speed and maximum image size (50–150 GB images require sufficient free space on target storage).
 
+## Synchronize this Android fork
+
+Keep the upstream and Android entry points aligned: `app/src-tauri/src/main.rs` is the desktop application,
+while `app/src-tauri/src/lib.rs` is the Android/library entry point that retains SAF, native storage, mobile
+navigation, and diagnostics. `scripts/sync-upstream.sh` records the last upstream base in
+`lib.rs.upstream-base` and three-way merges new `main.rs` changes into the customized `lib.rs`, rather than
+leaving two independently drifting copies. It also checks that upstream and required Android commands remain
+present. An overlap that cannot be merged safely stops the run without pushing; neither version is silently
+overwritten.
+
+For a validated update, open **Actions → Upstream Sync & Auto Release → Run workflow** and leave **target
+ref** as `main`. **Dry run** validates the merge without pushing or publishing. A real run merges and
+reconciles in a temporary worktree, validates the result, refuses conflicts and non-fast-forward races, and
+never uses force-push or an ours/theirs overwrite. A successful push can trigger the standalone multi-platform
+release workflow. The workflow runs every six hours on the default branch. GitHub's native **Sync fork**
+button is a different, server-side merge and may still report a conflict; use the Actions button for the
+validated reconciliation.
+
 See [AGENTS.md](AGENTS.md) for the layout and the format rules, and [DESIGN.md](DESIGN.md) for the UI design
 system.
 

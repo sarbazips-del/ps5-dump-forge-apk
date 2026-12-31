@@ -3,6 +3,7 @@
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { transport } from "forge-transport";
+import { isAndroid } from "./android";
 import { msg } from "./i18n";
 import type { Messages } from "./locales/en";
 
@@ -29,8 +30,14 @@ let installed = false;
 let flushing = false;
 const pending: PendingEntry[] = [];
 
+// The diagnostic commands live in the Android library entry point. Desktop uses upstream's
+// own main.rs, so calling these commands there would only produce rejected IPC requests.
+function diagnosticsEnabled(): boolean {
+  return !transport.web && isAndroid();
+}
+
 async function flushQueue(): Promise<void> {
-  if (flushing || transport.web || pending.length === 0) return;
+  if (flushing || !diagnosticsEnabled() || pending.length === 0) return;
   flushing = true;
   try {
     while (pending.length > 0) {
@@ -55,7 +62,7 @@ export function diagLog(
   message: string,
   detail = "",
 ): void {
-  if (transport.web) return;
+  if (!diagnosticsEnabled()) return;
   pending.push({
     section: section.slice(0, 48),
     level,
@@ -67,7 +74,7 @@ export function diagLog(
 }
 
 export async function diagReadLogs(): Promise<DiagLogsBundle | null> {
-  if (transport.web) return null;
+  if (!diagnosticsEnabled()) return null;
   try {
     return await transport.call<DiagLogsBundle | null>("diag_read_logs");
   } catch {
@@ -76,12 +83,12 @@ export async function diagReadLogs(): Promise<DiagLogsBundle | null> {
 }
 
 export async function diagClearLogs(): Promise<void> {
-  if (transport.web) return;
+  if (!diagnosticsEnabled()) return;
   await transport.call("diag_clear_logs");
 }
 
 export async function diagShareLogs(): Promise<void> {
-  if (transport.web) return;
+  if (!diagnosticsEnabled()) return;
   await transport.call("diag_share_logs");
 }
 
@@ -103,7 +110,7 @@ function formatError(err: unknown): { message: string; detail: string } {
 }
 
 export function installFrontendDiagnostics(): void {
-  if (installed || typeof window === "undefined") return;
+  if (installed || typeof window === "undefined" || !diagnosticsEnabled()) return;
   installed = true;
 
   diagLog("ui", "INFO", "WebView frontend initialized", `ua=${navigator.userAgent} url=${location.href}`);
