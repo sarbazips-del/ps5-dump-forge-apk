@@ -491,6 +491,77 @@ class ForgeAndroidPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     @Command
+    fun revealPath(invoke: Invoke) {
+        val raw = invoke.getArgs().getString("path", "") ?: ""
+        try {
+            val file = File(raw)
+            if (!file.exists()) {
+                invoke.reject("Path does not exist: $raw")
+                return
+            }
+            val dir = if (file.isDirectory) file else (file.parentFile ?: file)
+            val candidates = ArrayList<Intent>()
+            folderUri(dir)?.let { uri ->
+                candidates.add(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_ACTIVITY_NEW_TASK
+                    )
+                })
+            }
+            candidates.add(Intent(Intent.ACTION_VIEW, Uri.fromFile(dir)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+            var lastError: Exception? = null
+            for (intent in candidates) {
+                try {
+                    activity.startActivity(intent)
+                    invoke.resolve(JSObject().put("ok", true).put("path", dir.absolutePath))
+                    return
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
+            throw lastError ?: IllegalStateException("No file manager available")
+        } catch (e: Exception) {
+            ForgeCrashLogger.logThrowable("reveal", "Could not open folder: $raw", e)
+            invoke.reject("Could not open folder: ${e.message}")
+        }
+    }
+
+    private fun folderUri(dir: File): Uri? {
+        val path = dir.absolutePath
+        val primary = Environment.getExternalStorageDirectory().absolutePath
+        var volumeId: String? = null
+        if (path == primary || path.startsWith("$primary/")) {
+            volumeId = "primary"
+        } else {
+            val sm = activity.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+            sm?.storageVolumes?.forEach { vol ->
+                val root = vol.directory?.absolutePath
+                if (root != null && (path == root || path.startsWith("$root/"))) {
+                    val uuid = vol.uuid
+                    if (!uuid.isNullOrEmpty()) volumeId = uuid
+                }
+            }
+            if (volumeId == null) {
+                val root = File("/storage").listFiles()?.firstOrNull { p ->
+                    p.isDirectory && p.name != "emulated" && p.name != "self" &&
+                        (path == p.absolutePath || path.startsWith(p.absolutePath + "/"))
+                }
+                if (root != null) volumeId = root.name
+            }
+        }
+        val id = volumeId ?: return null
+        val rootPath = if (id == "primary") primary else "/storage/$id"
+        val rel = if (path == rootPath) "" else path.removePrefix(rootPath).trimStart('/')
+        val docId = if (rel.isEmpty()) id else "$id:$rel"
+        return DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", docId)
+    }
+
+    @Command
     fun jobStarted(invoke: Invoke) {
         val args = invoke.getArgs()
         val jobId = args.optLong("jobId", 0L)
