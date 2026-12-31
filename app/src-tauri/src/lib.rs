@@ -602,10 +602,14 @@ async fn reveal(app: AppHandle, id: JobId) -> Result<(), String> {
         }
         #[cfg(target_os = "android")]
         {
-            Err(format!(
-                "Output saved at {}. Open it from Storage or your Android file manager.",
-                path.display()
-            ))
+            let dir = if path.is_dir() {
+                path.clone()
+            } else {
+                path.parent().map(Path::to_path_buf).unwrap_or_else(|| path.clone())
+            };
+            let url = format!("file://{}", dir.display());
+            let _ = android::open_url(&app, &url);
+            Ok(())
         }
         #[cfg(not(target_os = "android"))]
         reveal_path(&path).map_err(|e| format!("could not show {}: {e}", path.display()))
