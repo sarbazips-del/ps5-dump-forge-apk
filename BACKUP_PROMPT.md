@@ -1,60 +1,154 @@
-# PS5 Dump Forge — Full Architecture & Recreation Prompt (Android + Desktop + PS5)
+# PS5 Dump Forge — پرامپت جامع و دوزبانهٔ بازسازی پروژه (فارسی / English)
 
-> **Baseline:** `11c3e4f` / Backup `2026-12-31` (Verified working on Android ARM64, Windows, Linux, macOS, and PS5 ELF)
-> **Repository:** `sarbazips-del/ps5-dump-forge-apk` (fork of `quer3q/ps5-dump-forge`)
+> **نسخهٔ پایه (Baseline):** `11c3e4f` / Backup `2026-12-31` (تأییدشده روی Android ARM64، Windows، Linux، macOS و PS5 ELF)
+> **مخزن:** `sarbazips-del/ps5-dump-forge-apk` (فورک‌شده از `quer3q/ps5-dump-forge`)
 
-Use this specification to build or restore **PS5 Dump Forge** from scratch to full feature parity, including the Android ARM64 Tauri 2 application, desktop apps, PS5 payload (`.elf`), CLI, and automated GitHub Releases.
-
----
-
-## 1. Core Architecture & Workspace Layout
-
-Build a **Rust Cargo workspace** (`edition = "2024"`, `resolver = "3"`) paired with a **React 19 + TypeScript + Vite 8 + Tauri 2** frontend:
-
-- **Rust Crates (`crates/`):**
-  - `ps5-dump-forge-core`: Core dump inspection, conversion, job queue, `DataDirs`, file deletion/move guards, and transfer primitives.
-  - `ps5-dump-forge-exfat`, `ps5-dump-forge-ufs2`, `ps5-dump-forge-pfs`, `ps5-dump-forge-fpkg`, `ps5-dump-forge-patch`, `ps5-dump-forge-archive`, `ps5-dump-forge-lz4`, `ps5-dump-forge-zstd`: Filesystem, FPKG, patch, archive, and compression engines.
-  - `ps5-dump-forge-server`, `ps5-dump-forge-flink`, `ps5-dump-forge-smb`, `ps5-dump-forge-ftp`, `ps5-dump-forge-nfs`: Embedded HTTP UI server (port `8095`), Flink/Connect LAN peer transfer, SMB/FTP/NFS clients.
-  - `ps5-dump-forge-cli`: Standalone CLI binary.
-  - `ps5-dump-forge-ps5`: PS5 payload target (`.elf`) built via `ps5/build.sh` (Docker + `ps5-payload-dev` SDK, PIE with embedded web UI).
-  - `ps5-dump-forge-updater`: In-app/CLI self-updater verified against `SHA256SUMS`.
-- **Frontend (`app/src/`):**
-  - `main.tsx`: Initializes i18n (`initLang()`) before mounting `<ForgeErrorBoundary><App /></ForgeErrorBoundary>`.
-  - `App.tsx`, `MobileNav.tsx`, `JobList.tsx`, `Connect.tsx`, `Picker.tsx`, `Settings.tsx`, `AndroidPermissionModal.tsx`, `diag.tsx`: Responsive UI supporting desktop windows and Android mobile navigation (bottom/drawer nav, touch-friendly controls).
-  - `locales/*.tsx`: 12-locale i18n (`en`, `fa`, `ar`, `de`, `es`, `fr`, `it`, `ja`, `ko`, `pt`, `ru`, `zh`), each loaded as its own chunk.
-  - Dual build modes: `npm run build` (Tauri IPC) and `npm run build:http` (standalone HTTP mode for PS5/NAS).
+این سند یک پرامپت کامل و خودبسنده است تا هر هوش مصنوعی یا توسعه‌دهنده‌ای بتواند **PS5 Dump Forge** را از صفر تا همین سطح، همراه با تمام موتورهای خوانش/تبدیل، رابط کاربری دسکتاپ/موبایل/وب، ورک‌فلوهای بیلد و انتشار، و نسخهٔ اندروید ARM64 بازسازی کند.
 
 ---
 
-## 2. Tauri 2 & Android ARM64 Implementation
+## ۱. ساختار درختی کامل فایل‌ها و فولدرها (Complete File & Folder Tree)
 
-1. **Unified Entry Point (`app/src-tauri/src/lib.rs`):**
-   - Use `#[cfg_attr(mobile, tauri::mobile_entry_point)] pub fn run()`.
-   - Desktop (`main.rs`) calls `ps5_dump_forge_gui_lib::run()`; Android loads the shared library (`cdylib` / `staticlib` / `rlib`) via JNI.
-   - Register all IPC commands in `tauri::generate_handler![...]` including Android-specific commands (`android_storage_info`, `android_pick_folder`, `android_pick_file`, `android_forget_saf_uri`, `android_open_app_settings`, `android_request_notifications`, `android_request_all_files`) and diagnostics (`diag_read_logs`, `diag_write_event`, `diag_clear_logs`, `diag_share_logs`).
-   - On Android, initialize `android::init_plugin()` and build the `main` `WebviewWindowBuilder` without desktop-only `.inner_size()` / `.data_directory()`.
-
-2. **Android Overlay (`app/src-tauri/android-overlay/`):**
-   - `patch-android-project.py`: Idempotently patches `app/src-tauri/gen/android` after `tauri android init`:
-     - Enforces **ARM64-only (`arm64-v8a` / `aarch64-linux-android`)**.
-     - Injects `AndroidManifest.xml` permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, `POST_NOTIFICATIONS`, `MANAGE_EXTERNAL_STORAGE`, and `usesCleartextTraffic="true"` + `@xml/network_security_config` for LAN/PS5 transfers.
-     - Sets `configChanges` on `MainActivity` to preserve state across rotation/resize and registers `.CrashActivity` for native crash reporting.
-   - Kotlin classes under `java/io/github/quer3q/ps5dumpforge/`:
-     - `ForgeApplication.kt`, `ForgeAndroidPlugin.kt` (SAF folder/file pickers, `MANAGE_EXTERNAL_STORAGE`, notifications, multicast lock), `ForgeJobService.kt` (foreground service for background transfers), `ForgeCrashLogger.kt`, `CrashActivity.kt`.
-
-3. **Version & Naming Consistency:**
-   - `Cargo.toml`, `app/src-tauri/tauri.conf.json`, and `app/package.json` must always share the exact same `X.Y.Z` version (verified by `scripts/check-versions.sh`).
-   - Android `versionName` = `X.Y.Z`, `versionCode` = `major * 10000 + minor * 100 + patch`.
+```text
+ps5-dump-forge-apk/
+├── AGENTS.md
+├── BACKUP_PROMPT.md
+├── Cargo.lock
+├── Cargo.toml                          # Workspace root (edition 2024, resolver 3, version 0.7.3)
+├── DESIGN.md
+├── LICENSE                             # GPL-3.0-or-later
+├── README.md / README.fa.md / README.ru.md / README.zh.md
+├── THIRD-PARTY-NOTICES.md
+├── .github/workflows/
+│   ├── android.yml                     # بیلد و امضای خودکار APK اندروید ARM64
+│   ├── ci.yml                          # تست و بررسی CI دسکتاپ و فرانت‌اند
+│   ├── release.yml                     # بیلد و انتشار تمام پلتفرم‌ها در GitHub Releases
+│   └── upstream-sync.yml               # همگام‌سازی خودکار با پروژهٔ اصلی (SHA-based)
+├── scripts/
+│   ├── check-versions.sh               # تطبیق نسخه در Cargo.toml, tauri.conf.json, package.json
+│   ├── make-payloads-json.sh           # ساخت payloads.json برای ps5-payload-manager
+│   ├── release-android.sh              # بیلد، پچ، امضا و راستی‌آزمایی APK اندروید ARM64
+│   ├── release-linux.sh                # بیلد AppImage لینوکس
+│   ├── release-macos.sh                # بیلد DMG مک‌اواس
+│   ├── release-ps5.sh                  # بیلد payload پی‌اس۵ (.elf)
+│   └── release-windows.sh              # بیلد EXE ویندوز
+├── ps5/
+│   └── build.sh                        # بیلد Docker + ps5-payload-dev SDK برای PS5 ELF
+├── app/
+│   ├── index.html
+│   ├── package.json / package-lock.json
+│   ├── tsconfig.json / vite.config.ts
+│   ├── scripts/                        # اسکریپت‌های smoke test و بررسی UI
+│   │   ├── appcache.mjs / appcache.d.mts / smoke.mjs
+│   │   └── check-{explorer,launcher,paths,peers,poller,shoulders,update,upload}.mjs
+│   ├── src/                            # فرانت‌اند React 19 + TypeScript + Vite 8
+│   │   ├── main.tsx / main-http.tsx    # نقطهٔ ورود Tauri و نسخهٔ HTTP (PS5/NAS)
+│   │   ├── App.tsx / MobileNav.tsx     # ناوبری اصلی و ناوبری تطبیقی موبایل
+│   │   ├── Connect.tsx / ConnectHelp.tsx / DeviceTabs.tsx / useConnectState.ts
+│   │   ├── Edit.tsx / EditApply.tsx / EditChanges.tsx
+│   │   ├── Files.tsx / FilesTabs.tsx / Picker.tsx / Storage.tsx / bookmarks.tsx
+│   │   ├── Install.tsx / InstallDialog.tsx / installQueue.ts
+│   │   ├── JobList.tsx / Queue.tsx / queueHeld.ts / jobs.ts
+│   │   ├── Transfer.tsx / TransferPane.tsx / AndroidPermissionModal.tsx
+│   │   ├── Settings.tsx / UpdateToast.tsx / diag.tsx / android.ts
+│   │   ├── transport.ts / transport-tauri.tsx / transport-http.tsx / http-client.ts
+│   │   ├── i18n.ts / locales/{ar,de,en,es,fa,fr,it,ja,ko,pt,ru,zh}.tsx
+│   │   ├── build/{Build,backport,fields,formats,fromWorkbench,options,packs,ps4Update,ps4Whole,steps}.tsx|ts|css
+│   │   └── workbench/{Workbench,Check,Compare,Dlc,Languages,MakePatch,Metadata,Patch,parts,store}.tsx|ts|css
+│   └── src-tauri/
+│       ├── Cargo.toml / build.rs / capabilities/default.json
+│       ├── tauri.conf.json / tauri.android.conf.json / tauri.linux.conf.json
+│       ├── icons/{32x32.png,128x128.png,128x128@2x.png,icon.icns,icon.ico}
+│       ├── src/
+│       │   ├── lib.rs                  # نقطهٔ ورود مشترک دسکتاپ و موبایل (#[tauri::mobile_entry_point])
+│       │   ├── main.rs                 # باینری دسکتاپ
+│       │   ├── android.rs              # پل JNI، SAF، All Files Access و اعلان‌های اندروید
+│       │   ├── diag.rs                 # ثبت لاگ و گزارش خطای داخلی
+│       │   ├── file_updater.rs / macos_updater.rs / self_update.rs
+│       └── android-overlay/
+│           ├── generate-icons.py       # تولید آیکون‌های mipmap اندروید
+│           ├── patch-android-project.py# پچ پروژهٔ جنریت‌شدهٔ Android (ARM64, Manifest, Services)
+│           └── app/src/main/
+│               ├── res/xml/network_security_config.xml
+│               └── java/io/github/quer3q/ps5dumpforge/
+│                   ├── ForgeApplication.kt
+│                   ├── ForgeAndroidPlugin.kt
+│                   ├── ForgeJobService.kt
+│                   ├── ForgeCrashLogger.kt
+│                   └── CrashActivity.kt
+├── crates/
+│   ├── ps5-dump-forge-core/src/        # هستهٔ مرکزی: inspect, convert, extract, edit, install, transfer, preflight
+│   ├── ps5-dump-forge-exfat/src/       # خواندن/ویرایش exFAT
+│   ├── ps5-dump-forge-ufs2/src/        # خواندن UFS2 (FreeBSD/PS5)
+│   ├── ps5-dump-forge-pfs/src/         # خواندن/ساخت/ویرایش PFS (PS4/PS5)
+│   ├── ps5-dump-forge-fpkg/src/        # خواندن/ساخت/تأیید FPKG و FFPKG/FFPFS/FFPFSC
+│   ├── ps5-dump-forge-patch/src/       # ساخت و اعمال پچ و بک‌پورت
+│   ├── ps5-dump-forge-archive/src/     # استخراج جریانی ZIP, RAR, 7z و فایل‌های چندتکه
+│   ├── ps5-dump-forge-lz4/src/         # فشرده‌سازی/بازگشایی LZ4 (AMPR/asset packs)
+│   ├── ps5-dump-forge-zstd/src/        # فشرده‌سازی/بازگشایی Zstd
+│   ├── ps5-dump-forge-server/src/      # سرور HTTP داخلی (پورت 8095)
+│   ├── ps5-dump-forge-flink/src/       # پروتکل Flink/Connect برای انتقال مستقیم LAN
+│   ├── ps5-dump-forge-smb/src/         # کلاینت SMB
+│   ├── ps5-dump-forge-ftp/src/         # کلاینت FTP
+│   ├── ps5-dump-forge-nfs/src/         # کلاینت/سرور NFS (v3/v4)
+│   ├── ps5-dump-forge-ps5/src/         # باینری و سرور مخصوص PS5 ELF
+│   ├── ps5-dump-forge-updater/src/     # آپدیت خودکار با بررسی SHA256SUMS
+│   └── ps5-dump-forge-cli/src/         # رابط خط فرمان (CLI)
+└── vendor/
+    ├── ps5upload-fpkg/src/             # موتور سطح پایین FPKG/PFSC/exFAT/Kraken/PlayGo/PS4
+    ├── ps5upload-pkg/src/              # خوانندهٔ PKG/PS3/UFS2
+    ├── lzma-rust2/                     # کتابخانهٔ LZMA2
+    └── patches/                        # پچ‌های اختصاصی (0001 تا 0038)
+```
 
 ---
 
-## 3. Build, Signing & Release Automation
+## ۲. ساختار کامل و دقیق موتورها و تبدیل و خوانش فایل‌ها (Engines, Reading & Conversion)
 
-1. **Android Build (`scripts/release-android.sh` & `.github/workflows/android.yml`):**
-   - Uses pinned Rust toolchain + `aarch64-linux-android`, JDK 17, Android SDK 35, NDK `27.2.12479018`.
-   - Builds release APK, signs with `ANDROID_KEYSTORE_*` secrets (or ephemeral keystore if unset), verifies all required JNI symbols and `arm64-v8a` ELF, and outputs `dist/ps5-dump-forge-<ver>-android-arm64.apk`.
-2. **Multi-Platform Release (`.github/workflows/release.yml`):**
-   - Builds standalone unzipped binaries for Windows (`x86-64`, `arm64` `.exe` + CLI), Linux (`.AppImage` + musl CLI), macOS (`.dmg` + CLI), PS5 (`.elf` via `scripts/release-ps5.sh`), and Android (`arm64` `.apk`).
-   - Generates `SHA256SUMS` over all binaries and `payloads.json` via `scripts/make-payloads-json.sh`.
-3. **Upstream Sync (`.github/workflows/upstream-sync.yml`):**
-   - Tracks `quer3q/ps5-dump-forge/main` by Git SHA ancestry (not tags alone) so post-release commits are detected without breaking Android customizations.
+### A. لایهٔ خوانش منابع (Source Readers)
+1. **پوشه‌های لوکال و شبکه‌ای (`core/scan.rs`, `core/inspect.rs`, `core/remote.rs`):**
+   - تشخیص خودکار نوع منبع: پوشهٔ بازی PS5/PS4، فایل `.exfat`، `.ffpkg`، `.ffpfs`، `.ffpfsc`، `.pkg` (FPKG/PS4)، یا آرشیوهای `.zip` / `.rar` / `.7z` (حتی چندتکه).
+   - خوانش از مسیرهای لوکال، SAF/Content URI در اندروید، و ریموت از طریق `smb`, `ftp`, `nfs` بدون نیاز به کپی کامل فایل قبل از پردازش.
+2. **موتورهای فایل‌سیستم و ایمیج (`exfat`, `ufs2`, `pfs`, `fpkg`, `vendor/ps5upload-fpkg`):**
+   - `ps5-dump-forge-exfat`: پارس جدول exFAT، `upcase_table`، نام‌های فایل و ویرایش درجا (`edit.rs`).
+   - `ps5-dump-forge-ufs2`: خوانش بازه‌ای (range-read) پارتیشن‌های UFS2.
+   - `ps5-dump-forge-pfs`: خوانش، رپ و ویرایش لایهٔ PFS (`image.rs`, `read.rs`, `wrap.rs`, `edit.rs`).
+   - `ps5-dump-forge-fpkg`: مدیریت کانتینرهای `FFPKG` / `FFPFS` / `FFPFSC`، هدرهای `LIH`، درخت فایل (`tree.rs`)، مانت مجازی (`mount.rs`) و فایل‌های محافظت‌شده (`protected.rs`).
+3. **موتور آرشیو (`ps5-dump-forge-archive`):**
+   - استخراج جریانی (`stream.rs`) برای `zip.rs`, `rar.rs`, `sevenz.rs` و مدیریت فایل‌های چندقسمتی (`parts.rs`).
+
+### B. لایهٔ تبدیل، فشرده‌سازی و ساخت خروجی (Conversion & Packing)
+1. **تبدیل فرمت‌ها (`core/convert.rs`, `core/package.rs`, `core/ps4.rs`):**
+   - تبدیل متقابل بین پوشه، `exfat`، `ffpkg`، `ffpfs`، `ffpfsc` و `FPKG` (PS4/PS5).
+   - بررسی پیش‌نیازها (`preflight.rs`): فضای آزاد، محدودیت FAT32، هویت فایل و hard-link.
+   - ساخت خودکار `param.json` / `eboot.bin` / `playgo` / `trophies` و امضای FSELF (`core/fself.rs`).
+2. **فشرده‌سازی پک‌های دارایی (`lz4`, `zstd`, `core/lz4.rs`, `core/zstd_pack.rs`):**
+   - ساخت و بازگشایی پک‌های `LZ4` (مبتنی بر `ampr_pack`) و `Zstd` با قوانین سفارشی (`rules.rs`) و ایندکس‌گذاری سریع.
+3. **ویرایش، پچ و بک‌پورت (`core/edit*.rs`, `core/patch_build.rs`, `core/backport.rs`, `core/dlc.rs`):**
+   - تغییر متادیتا، مدیریت زبان‌ها (`languages.rs`)، حذف/جایگزینی فایل‌ها، مقایسهٔ دو دامپ (`compare.rs`)، ساخت پچ دلتا و بک‌پورت SDK (`sdk.rs`).
+4. **انتقال و نصب روی PS5 (`flink`, `server`, `core/install.rs`, `core/transfer.rs`):**
+   - انتقال مستقیم LAN با پروتکل `Flink/Connect`، ارسال payload به `elfldr` (پورت `9021`)، و رابط وب داخلی روی پورت `8095`.
+
+---
+
+## ۳. ساختار کامل و دقیق ورک‌فلوها (GitHub Actions Workflows)
+
+1. **`.github/workflows/android.yml` (`Android ARM64 Release`):**
+   - اجرا روی `ubuntu-latest` با JDK 17، Android SDK 35، NDK `27.2.12479018` و Rust `aarch64-linux-android`.
+   - اجرای `scripts/check-versions.sh` و `scripts/release-android.sh`.
+   - خروجی: `dist/ps5-dump-forge-<ver>-android-arm64.apk` با بررسی تمام ۲۵ سمبل JNI و معماری `arm64-v8a`.
+2. **`.github/workflows/release.yml` (`Release`):**
+   - تریگر با تگ `v*` یا `workflow_dispatch`.
+   - جاب‌های موازی: `macos` (DMG + CLI)، `windows` (EXE + CLI برای x86-64 و arm64)، `linux` (AppImage)، `linux-musl` (CLI استاتیک)، `ps5` (`scripts/release-ps5.sh` با Docker)، و `android` (ARM64 APK).
+   - جاب `publish`: دانلود تمام آرتیفکت‌ها، تولید `SHA256SUMS` و `payloads.json` (`scripts/make-payloads-json.sh`) و انتشار فایل‌های تکی (بدون zip) در GitHub Releases.
+3. **`.github/workflows/ci.yml` (`CI`):**
+   - بررسی فرمت، lint، تست‌های Cargo و بیلد فرانت‌اند روی پلتفرم‌ها.
+4. **`.github/workflows/upstream-sync.yml` (`Upstream Sync & Auto Release`):**
+   - بررسی دوره‌ای `quer3q/ps5-dump-forge/main` بر اساس **Git SHA ancestry**، ادغام خودکار در صورت نبود تداخل، و ارسال تریگر `release.yml`.
+
+---
+
+## ۴. راهنمای بازسازی اندروید (Android Tauri 2 Checklist)
+- ورودی Rust در `app/src-tauri/src/lib.rs` باید `#[cfg_attr(mobile, tauri::mobile_entry_point)] pub fn run()` باشد.
+- `app/src-tauri/android-overlay/patch-android-project.py` پس از `tauri android init` اجرا شود تا `arm64-v8a`، مجوزهای `MANAGE_EXTERNAL_STORAGE` / `FOREGROUND_SERVICE_DATA_SYNC`، `usesCleartextTraffic="true"`، `ForgeJobService` و `CrashActivity` اعمال شوند.
+- نسخه‌ها در `Cargo.toml`، `app/src-tauri/tauri.conf.json` و `app/package.json` همیشه یکسان (`X.Y.Z`) باشند.
