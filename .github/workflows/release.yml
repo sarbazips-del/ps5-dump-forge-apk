@@ -220,11 +220,24 @@ jobs:
           BIN_VER: ${{ steps.meta.outputs.cargo_ver }}
         run: |
           {
-            echo "Every download is a single standalone file (no .zip archive): app, CLI, PS5 payload (.elf), or Android ARM64 (.apk)."
-            if [[ "$MACOS_RESULT" != "success" ]]; then
-              echo
-              echo "> Note: macOS build was unavailable in this run (\`$MACOS_RESULT\`), so macOS binaries are omitted."
-            fi
+            echo "## Changelog & Built Files (English)"
+            echo
+            echo "- Aligned with upstream \`quer3q/ps5-dump-forge\` (\`$REL_TAG\`)."
+            echo "- Built standalone binaries (no .zip archive): Windows x86-64 (.exe + CLI), PS5 payload (.elf), and Android ARM64 (.apk)."
+            echo
+            echo "### Artifacts & SHA-256 Checksums"
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+            echo
+            echo "## تغییرات و فایل‌های ساخته‌شده (فارسی)"
+            echo
+            echo "- همگام‌سازی‌شده با نسخهٔ اصلی \`quer3q/ps5-dump-forge\` (\`$REL_TAG\`)."
+            echo "- فایل‌های تکی ساخته‌شده (بدون فایل فشردهٔ zip): ویندوز x86-64 (برنامه و CLI)، پی‌لود PS5 (.elf) و اندروید ARM64 (.apk)."
+            echo
+            echo "---"
+            echo
+            echo "Every download is a single standalone file (no .zip archive): app, CLI, PS5 payload (.elf), or Android ARM64 (.apk)." 
             echo
             echo "macOS 11 or later: open the macos-arm64 (Apple Silicon) or macos-x86-64 (Intel) .dmg and drag PS5 Dump Forge to Applications. It is ad-hoc signed only (not notarized): on the first launch macOS refuses it; open System Settings > Privacy & Security and choose \"Open Anyway\". The CLI: chmod +x it first (the same Open Anyway step applies)."
             echo
