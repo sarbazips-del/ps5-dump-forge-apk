@@ -191,7 +191,6 @@ jobs:
           merge-multiple: true
       - name: Recompute SHA256SUMS over every platform's files
         env:
-          MACOS_RESULT: ${{ needs.macos.result }}
         run: |
           cd dist
           rm -f SHA256SUMS
@@ -220,7 +219,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           REL_TAG: ${{ steps.meta.outputs.tag }}
           BIN_VER: ${{ steps.meta.outputs.cargo_ver }}
-          MACOS_RESULT: ${{ needs.macos.result }}
         run: |
           {
             echo "Every download is a single standalone file (no .zip archive): app, CLI, PS5 payload (.elf), or Android ARM64 (.apk)."
