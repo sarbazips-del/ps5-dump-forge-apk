@@ -1,13 +1,10 @@
 name: Upstream Sync & Auto Release
 
-# Fetch quer3q/ps5-dump-forge's main every 6 hours (or manually via "Run workflow"). If its
-# SHA is not already an ancestor of this fork's main, merge it, push main, and trigger
-# release.yml so every standalone platform binary (.exe, .elf, .apk, .dmg, .AppImage and CLIs,
-# with no zip) is built and published automatically to GitHub Releases.
-#
-# Git ancestry is the sync state: a merged upstream SHA stays an ancestor of fork main. This
-# detects post-release commits too, unlike comparing only the latest release tag, which may
-# already exist in the fork while upstream main has moved on.
+# Checks the upstream repository (quer3q/ps5-dump-forge) every 6 hours (or manually via
+# "Run workflow"). When a new upstream release tag is published, it cleanly merges it into
+# this fork's main branch, pushes the tag, and triggers release.yml so all standalone
+# platform binaries (.exe, .elf, .apk, .dmg, .AppImage, CLIs — no zip) are built and
+# published automatically to GitHub Releases.
 on:
   schedule:
     - cron: "0 */6 * * *"
@@ -42,39 +39,50 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
-      - name: Fetch and compare upstream main by SHA
+      - name: Check latest upstream release tag
         id: check
-        run: |
-          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
-          git fetch --no-tags upstream refs/heads/main:refs/remotes/upstream/main
-          upstream_sha=$(git rev-parse refs/remotes/upstream/main)
-          echo "upstream_sha=$upstream_sha" >> "$GITHUB_OUTPUT"
-          if git merge-base --is-ancestor "$upstream_sha" HEAD; then
-            echo "Upstream main $upstream_sha is already merged into fork main."
-            has_update=false
-          else
-            echo "Upstream main $upstream_sha has commits that are not in fork main."
-            has_update=true
-          fi
-          echo "has_update=$has_update" >> "$GITHUB_OUTPUT"
-
-      - name: Merge upstream main into fork main (preserving fork features)
-        if: steps.check.outputs.has_update == 'true'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git merge --no-edit refs/remotes/upstream/main; then
-            git merge --abort || true
-            echo "::error::Automatic merge of upstream main conflicted with fork customizations. Resolve the merge manually, push main, then run Release (or rerun this workflow with force_release)."
-            exit 1
-          fi
-          git push origin HEAD:main
-
-      - name: Trigger full standalone multi-platform Release build
-        if: ${{ success() && (steps.check.outputs.has_update == 'true' || inputs.force_release) }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # With no release_tag input, release.yml uses v<Cargo.toml version> from the merged
-          # main. Do not reuse upstream's latest tag: it can be stale or already exist here.
-          gh workflow run release.yml --ref main -f publish_release=true
+          upstream_tag=$(gh api "repos/${UPSTREAM_REPO}/releases/latest" --jq '.tag_name // empty' 2>/dev/null || true)
+          if [[ -z "$upstream_tag" ]]; then
+            echo "No upstream release found yet."
+            echo "has_update=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "upstream_tag=$upstream_tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$upstream_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $upstream_tag already exists in $GITHUB_REPOSITORY."
+            echo "has_update=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "New upstream release detected: $upstream_tag"
+            echo "has_update=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Merge upstream release into main (preserving fork features)
+        if: steps.check.outputs.has_update == 'true'
+        env:
+          TAG: ${{ steps.check.outputs.upstream_tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git" || true
+          git fetch --no-tags upstream "refs/tags/${TAG}:refs/remotes/upstream/${TAG}"
+          if ! git merge --no-edit "refs/remotes/upstream/${TAG}"; then
+            git merge --abort || true
+            echo "::error::Automatic merge of upstream ${TAG} conflicted with fork customizations. Resolve conflicts manually on main, then run Release workflow."
+            exit 1
+          fi
+          git push origin main
+
+      - name: Trigger full standalone multi-platform Release build
+        if: steps.check.outputs.has_update == 'true' || inputs.force_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.upstream_tag }}
+        run: |
+          if [[ -n "$TAG" && "${{ steps.check.outputs.has_update }}" == "true" ]]; then
+            gh workflow run release.yml --ref main -f publish_release=true -f release_tag="$TAG"
+          else
+            gh workflow run release.yml --ref main -f publish_release=true
+          fi
