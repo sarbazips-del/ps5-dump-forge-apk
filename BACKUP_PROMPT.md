@@ -152,3 +152,33 @@ ps5-dump-forge-apk/
 - ورودی Rust در `app/src-tauri/src/lib.rs` باید `#[cfg_attr(mobile, tauri::mobile_entry_point)] pub fn run()` باشد.
 - `app/src-tauri/android-overlay/patch-android-project.py` پس از `tauri android init` اجرا شود تا `arm64-v8a`، مجوزهای `MANAGE_EXTERNAL_STORAGE` / `FOREGROUND_SERVICE_DATA_SYNC`، `usesCleartextTraffic="true"`، `ForgeJobService` و `CrashActivity` اعمال شوند.
 - نسخه‌ها در `Cargo.toml`، `app/src-tauri/tauri.conf.json` و `app/package.json` همیشه یکسان (`X.Y.Z`) باشند.
+
+---
+
+## ۵. تم رابط کاربری و ساختار منوهای UI (UI Theme & Menu Structure)
+
+### A. تم رابط کاربری (Dark Theme & Visual System)
+- **پالت رنگ اصلی (`app/src/styles.css`, `app/index.html`):**
+  - تم تاریک (Dark Mode) با رنگ پس‌زمینهٔ پایه `#0e0e15` (`meta name="theme-color"`) و `color-scheme: dark`.
+  - کارت‌ها و پنل‌ها با حاشیهٔ ظریف، افکت‌های نوری (`glow.ts` و `source-card.css`)، و فونت سیستم/خوانا برای نمایش مسیرها، هش‌ها و پیشرفت عملیات.
+  - پشتیبانی کامل از **۱۲ زبان** (از جمله راست‌به‌چپ **RTL** برای فارسی `fa` و عربی `ar` با `supportsRtl="true"` در اندروید).
+- **واکنش‌گرایی دسکتاپ و موبایل (`app/src/mobile-nav.css`, `app/src/MobileNav.tsx`):**
+  - در دسکتاپ: نوار ناوبری کامل در بالا/کنار همراه با تب‌های دستگاه (`DeviceTabs.tsx`) و صف کارها (`Queue.tsx`).
+  - در موبایل/اندروید: نوار ناوبری تطبیقی پایین صفحه + منوی کشویی **More / بیشتر** (`MobileNav.tsx`) برای دسترسی راحت با لمس و پشتیبانی از چرخش صفحه (`configChanges` در `MainActivity`).
+
+### B. ساختار کامل منوها و صفحات (UI Menus & Screens)
+1. **Build / ساخت (`app/src/build/Build.tsx`):**
+   - انتخاب منبع (پوشه، فایل ایمیج یا آرشیو)، انتخاب فرمت خروجی (`exfat`, `ffpkg`, `ffpfs`, `ffpfsc`, `FPKG`, `LZ4`, `Zstd` در `formats.ts` / `packs.tsx`)، تنظیمات پیشرفته (`options.tsx`)، ساخت پچ/بک‌پورت (`backport.tsx`) و ساخت پکیج PS4 (`ps4Whole.tsx`, `ps4Update.tsx`).
+2. **Edit / ویرایش (`app/src/Edit.tsx`, `EditApply.tsx`, `EditChanges.tsx`):**
+   - ویرایش درجا روی پوشه یا ایمیج، جایگزینی/حذف فایل‌ها (`replace.tsx`, `delete.tsx`)، پشتیبانی از Drag & Drop و مشاهدهٔ تغییرات قبل از اعمال.
+3. **Workbench / میز کار (`app/src/workbench/Workbench.tsx`):**
+   - ابزارهای تخصصی: بررسی سلامت (`Check.tsx`)، مقایسهٔ دو دامپ (`Compare.tsx`)، مدیریت متادیتا (`Metadata.tsx`)، مدیریت زبان‌ها (`Languages.tsx`)، مدیریت DLC (`Dlc.tsx`)، اعمال پچ (`Patch.tsx`) و ساخت پچ (`MakePatch.tsx`).
+4. **Files / فایل‌ها (`app/src/Files.tsx`, `FilesTabs.tsx`, `Picker.tsx`, `Storage.tsx`):**
+   - مرورگر فایل لوکال و شبکه‌ای (`SMB`, `FTP`, `NFS`)، مدیریت نشانک‌ها (`bookmarks.tsx`) و انتخاب پوشه/فایل در اندروید از طریق SAF یا `MANAGE_EXTERNAL_STORAGE`.
+5. **Connect & Transfer / اتصال و انتقال (`app/src/Connect.tsx`, `Transfer.tsx`, `Install.tsx`):**
+   - کشف خودکار دستگاه‌ها در شبکهٔ محلی (`Flink`)، جفت‌سازی (Pairing)، تست سرعت، ارسال مستقیم بازی یا payload به PS5 (`elfldr` پورت `9021`) و مدیریت صف نصب (`installQueue.ts`).
+6. **Queue / صف کارها (`app/src/Queue.tsx`, `JobList.tsx`):**
+   - نمایش پیشرفت لحظه‌ای، توقف/ادامهٔ صف (`queueHeld.ts`) و لغو عملیات.
+7. **Settings / تنظیمات (`app/src/Settings.tsx`, `diag.tsx`, `AndroidPermissionModal.tsx`):**
+   - انتخاب زبان (۱۲ زبان)، تنظیمات مجوزهای اندروید، بررسی آپدیت برنامه (`UpdateToast.tsx`)، و مشاهده/اشتراک‌گذاری لاگ‌های عیب‌یابی (`diag_read_logs` / `diag_share_logs`).
+
