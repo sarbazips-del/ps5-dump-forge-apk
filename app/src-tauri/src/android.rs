@@ -248,9 +248,8 @@ pub(crate) fn default_home(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// Storage roots visible inside Forge's own picker on Android:
-/// - App-specific external files directories (internal, SD card, USB OTG; always writable)
-/// - Resolved SAF tree grant paths (persisted via `takePersistableUriPermission`)
-/// - Shared primary storage and mounted removable volumes when readable by the OS
+/// - Shared primary internal storage (`/storage/emulated/0`)
+/// - Connected removable volumes (USB OTG / SD card), only when mounted and readable
 pub(crate) fn storage_roots(app: &AppHandle) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -268,19 +267,8 @@ pub(crate) fn storage_roots(app: &AppHandle) -> Vec<PathBuf> {
     };
 
     if let Ok(info) = storage_info(app) {
-        if let Some(arr) = info.get("externalFilesDirs").and_then(Value::as_array) {
-            for v in arr {
-                if let Some(s) = v.as_str() {
-                    push(PathBuf::from(s));
-                }
-            }
-        }
-        if let Some(arr) = info.get("safGrants").and_then(Value::as_array) {
-            for g in arr {
-                if let Some(s) = g.get("path").and_then(Value::as_str) {
-                    push(PathBuf::from(s));
-                }
-            }
+        if let Some(s) = info.get("primaryStorage").and_then(Value::as_str) {
+            push(PathBuf::from(s));
         }
         if let Some(arr) = info.get("removableVolumes").and_then(Value::as_array) {
             for v in arr {
@@ -289,23 +277,9 @@ pub(crate) fn storage_roots(app: &AppHandle) -> Vec<PathBuf> {
                 }
             }
         }
-        if let Some(s) = info.get("primaryStorage").and_then(Value::as_str) {
-            let base = PathBuf::from(s);
-            for sub in ["Download", "Documents", "PS5"] {
-                push(base.join(sub));
-            }
-            push(base);
-        }
     }
 
-    // Fallbacks if plugin query had nothing yet.
-    for fallback in [
-        "/storage/emulated/0/Download",
-        "/storage/emulated/0/Documents",
-        "/storage/emulated/0",
-    ] {
-        push(PathBuf::from(fallback));
-    }
+    push(PathBuf::from("/storage/emulated/0"));
 
     if let Ok(entries) = std::fs::read_dir("/storage") {
         for entry in entries.flatten() {
@@ -315,10 +289,6 @@ pub(crate) fn storage_roots(app: &AppHandle) -> Vec<PathBuf> {
                 push(entry.path());
             }
         }
-    }
-
-    if let Ok(data) = app.path().app_data_dir() {
-        push(data);
     }
 
     out
