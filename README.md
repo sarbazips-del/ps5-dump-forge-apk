@@ -15,6 +15,7 @@ in 12 languages.
 | **macOS** | 11 or later, Apple Silicon or Intel (a `.dmg` for each) | App + CLI |
 | **Windows** | 10 or 11 on x86-64, 11 on arm64 | App + CLI |
 | **Linux** | x86-64 or arm64, glibc 2.35+ (e.g. Ubuntu 22.04+) | App (`.AppImage`, no install) + static CLI |
+| **Android** | 8.0+ (API 26), ARM64 (`arm64-v8a`) only | Native Tauri 2 Release APK |
 
 ## Features
 
@@ -206,6 +207,30 @@ sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-
 
 The PS5 payload builds in Docker (any macOS or Linux host with Docker and Node) with `ps5/build.sh`; the
 rest of its commands are in [ps5/README.md](ps5/README.md).
+
+## Android (ARM64)
+
+PS5 Dump Forge includes a native **Tauri 2 Android** port compiled exclusively for **ARM64**
+(`arm64-v8a` / Rust target `aarch64-linux-android`) as an optimized **Release APK** (`ps5-dump-forge-<version>-android-arm64.apk`).
+No `armeabi-v7a`, `x86`, `x86_64`, or multi-ABI universal APKs are shipped.
+
+- **Minimum Android version**: Android 8.0 (API 26)
+- **Package identifier**: `io.github.quer3q.ps5dumpforge` (desktop identifier stays `io.github.quer3q.ps5-dump-forge`)
+- **Architecture**: `arm64-v8a` only (ELF64 AArch64 native Rust engine)
+- **Storage & USB OTG**: Uses Android **Storage Access Framework (SAF)** with persisted folder permissions (`takePersistableUriPermission`) and app-specific external storage directories (internal, SD card, USB OTG). Does **not** request `MANAGE_EXTERNAL_STORAGE`. Single document picks fall back to seekable file descriptors (`/proc/self/fd/<fd>`) so large images are streamed rather than copied into RAM.
+- **Background jobs**: Active conversions and transfers run under an Android foreground service (`ForgeJobService`, `dataSync`) with progress notifications, a direct Cancel action, and a bounded wake lock.
+- **Network & PS5**: Full LAN support for Connect (FLINK), SMB, FTP, NFS, device discovery (Wi-Fi multicast), sending PS5 ELF payloads to a console's `elfldr`, and installing `.pkg` files on a paired PS5. PS5 ELF payloads always execute remotely on the PS5, never on Android.
+- **Install & update**: Download `ps5-dump-forge-<version>-android-arm64.apk` and install it on an ARM64 Android device (enable "Install unknown apps" if prompted). Builds signed with a persistent release keystore (`ANDROID_KEYSTORE_BASE64`) update in place; APKs signed with a temporary test key cannot update over a build signed with a different key.
+- **Build locally**:
+  ```sh
+  # Requires JDK 17, Android SDK (platform 35, build-tools 35.0.0), NDK 27.2.12479018, Node.js, and Rust target aarch64-linux-android
+  scripts/release-android.sh
+  ```
+- **Limitations compared with desktop**:
+  - In-app self-update opens the APK download URL in the browser instead of replacing the binary in place.
+  - "Reveal in folder" is unavailable (Android has no desktop Finder/Explorer window).
+  - Some third-party SAF document providers (e.g. cloud drives) do not expose a direct filesystem path for directory-wide browsing or multi-file output; use internal storage, SD card, USB OTG, or app-specific storage folders.
+  - Hardware thermals and available internal storage on phones may limit sustained speed and maximum image size (50–150 GB images require sufficient free space on target storage).
 
 See [AGENTS.md](AGENTS.md) for the layout and the format rules, and [DESIGN.md](DESIGN.md) for the UI design
 system.

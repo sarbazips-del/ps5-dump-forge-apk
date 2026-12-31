@@ -48,6 +48,17 @@
     "allow-connect-payload-install",
     "allow-connect-payload-send",
     "allow-connect-speed-test",
-    "allow-connect-speed-test-cancel"
+    "allow-connect-speed-test-cancel",
+    "allow-android-storage-info",
+    "allow-android-pick-folder",
+    "allow-android-pick-file",
+    "allow-android-forget-saf-uri",
+    "allow-android-open-app-settings",
+    "allow-android-request-notifications",
+    "allow-android-request-all-files",
+    "allow-diag-read-logs",
+    "allow-diag-write-event",
+    "allow-diag-clear-logs",
+    "allow-diag-share-logs"
   ]
 }

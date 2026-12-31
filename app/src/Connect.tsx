@@ -29,7 +29,7 @@ export function connectError(e: unknown): string {
 }
 
 export function platformName(p: string): string {
-  const names: Record<string, string> = { ps5: "PS5", macos: "Mac", windows: "Windows", linux: "Linux", freebsd: "FreeBSD" };
+  const names: Record<string, string> = { ps5: "PS5", android: "Android", macos: "Mac", windows: "Windows", linux: "Linux", freebsd: "FreeBSD" };
   return names[p] ?? msg().connect.computer;
 }
 
@@ -266,7 +266,7 @@ export function Connect(props: { onTransfer: (root?: string) => void }) {
   const inst = useMessages().install;
   // The packages picked here join the Install screen's queue for this PS5.
   const installOn = async (d: ConnectDevice) => {
-    const paths = await pickFiles({ directory: false, title: inst.pickTitle, extensions: ["pkg"] }).catch(() => null);
+    const paths = await pickFiles({ directory: false, title: inst.pickTitle, extensions: ["pkg", "fpkg"] }).catch(() => null);
     if (paths?.length) queueInstall(paths.map((path) => ({ path })), d.key_id);
   };
   const rows: ReactNode[] = [];
@@ -631,6 +631,7 @@ function AddDevice({ ready }: { ready: boolean }) {
   const t = useMessages().connect;
   const out = useConnectState().state?.outgoing ?? null;
   const [address, setAddress] = useState("");
+  const [port, setPort] = useState("");
   const [probing, setProbing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Set at once, so a second Enter before the next render can't start another probe.
@@ -639,12 +640,23 @@ function AddDevice({ ready }: { ready: boolean }) {
   const sent = useRef<number | null | undefined>(undefined);
   useEffect(() => {
     if (sent.current === undefined || !out || out.id === sent.current || out.state === "asking" || out.state === "waiting") return;
-    if (out.state === "paired") setAddress("");
+    if (out.state === "paired") {
+      setAddress("");
+      setPort("");
+    }
     sent.current = undefined;
   }, [out]);
+  const buildTarget = (rawHost: string, rawPort: string): string => {
+    const h = rawHost.trim();
+    const p = rawPort.trim();
+    if (!p || /^https?:\/\//i.test(h) || h.includes("/") || h.includes("#") || h.includes("?")) return h;
+    // Don't double-append when user already entered host:port (or [ipv6]:port).
+    if (/^\[.+\]:\d+$/.test(h) || (/^[^:]+:\d+$/.test(h) && !h.includes("::"))) return h;
+    return h.includes(":") && !h.startsWith("[") ? `[${h}]:${p}` : `${h}:${p}`;
+  };
   const add = async () => {
-    const typed = address.trim();
-    if (typed === "" || busy.current || !ready) return;
+    const typed = buildTarget(address, port);
+    if (address.trim() === "" || busy.current || !ready) return;
     busy.current = true;
     setError(null);
     setProbing(typed);
@@ -656,6 +668,7 @@ function AddDevice({ ready }: { ready: boolean }) {
       } else {
         openNas({ protocol: p.kind, host: p.host, port: p.port, name: p.name ?? p.host });
         setAddress("");
+        setPort("");
       }
     } catch (e) {
       setError(connectError(e));
@@ -686,6 +699,21 @@ function AddDevice({ ready }: { ready: boolean }) {
           autoCorrect="off"
           spellCheck={false}
           aria-label={t.address}
+        />
+        <input
+          className="mono add-port"
+          dir="ltr"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          maxLength={5}
+          value={port}
+          readOnly={!ready || !!probing}
+          placeholder={t.port}
+          onChange={(e) => setPort(e.target.value.replace(/[^0-9]/g, "").slice(0, 5))}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          aria-label={t.port}
         />
         <button
           type="submit"

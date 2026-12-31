@@ -14,7 +14,8 @@ import {
   type VerifyReport,
 } from "./api";
 import { basename, CardHead, FormatPill, isNetwork, kindLabel, PathLine, usePeerPath } from "./common";
-import { msg, num, useMessages } from "./i18n";
+import { useCoverGlow } from "./glow";
+import { gameTitle, msg, num, useMessages } from "./i18n";
 import type { Messages } from "./locales/en";
 import { Icon, type IconName } from "./icons";
 import { canRetry as retryable, DEFAULT_ZSTD_LEVEL, isCancelled, jobType, packJob, stageFraction, stageWeight, timeLeft, type Action, type Job, type JobType } from "./jobs";
@@ -26,6 +27,88 @@ import { queueInstall } from "./installQueue";
 import { refreshConnect, useSavedNames } from "./useConnectState";
 
 type T = Messages["jobs"];
+
+interface JobMeta {
+  cover: string | null;
+  title: string | null;
+  titleId: string | null;
+}
+
+const jobMetaCache = new Map<string, JobMeta | null>();
+const jobMetaInflight = new Map<string, Promise<JobMeta | null>>();
+
+function loadJobMeta(path: string): Promise<JobMeta | null> {
+  if (jobMetaCache.has(path)) return Promise.resolve(jobMetaCache.get(path) ?? null);
+  const existing = jobMetaInflight.get(path);
+  if (existing) return existing;
+  const p = api
+    .inspect(path)
+    .then((ins) => {
+      const meta: JobMeta = {
+        cover: ins.cover,
+        title: gameTitle(ins.title_names, ins.title_name),
+        titleId: ins.title_id,
+      };
+      // Only cache indefinitely when we actually got metadata; retry later only if manually refreshed.
+      jobMetaCache.set(path, meta);
+      return meta;
+    })
+    .catch(() => {
+      jobMetaCache.set(path, null);
+      return null;
+    })
+    .finally(() => {
+      jobMetaInflight.delete(path);
+    });
+  jobMetaInflight.set(path, p);
+  return p;
+}
+
+/** Lazily loads game icon0.png & title once per local job path (never blocks or polls). */
+function useJobMeta(source: string | null, output: string | null, disabled: boolean): JobMeta | null {
+  const [meta, setMeta] = useState<JobMeta | null>(() => {
+    if (disabled) return null;
+    if (source && jobMetaCache.get(source)?.cover) return jobMetaCache.get(source)!;
+    if (output && jobMetaCache.get(output)?.cover) return jobMetaCache.get(output)!;
+    return (source && jobMetaCache.get(source)) || null;
+  });
+
+  useEffect(() => {
+    if (disabled) return;
+    let alive = true;
+    const candidates = [source, output].filter(
+      (p): p is string => !!p && !isNetwork(p) && !/^\/proc\/self\/fd\//.test(p),
+    );
+    if (!candidates.length) return;
+    (async () => {
+      let fallback: JobMeta | null = null;
+      for (const path of candidates) {
+        const res = await loadJobMeta(path);
+        if (!alive) return;
+        if (res?.cover) {
+          setMeta(res);
+          return;
+        }
+        if (res && !fallback) fallback = res;
+      }
+      if (alive && fallback) setMeta(fallback);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [source, output, disabled]);
+
+  return meta;
+}
+
+function fallbackCoverIcon(type: JobType, isExtract: boolean): IconName {
+  if (isExtract) return "folder-in";
+  if (type === "transfer") return "transfer";
+  if (type === "install") return "package";
+  if (type === "check" || type === "compare") return "search";
+  if (type === "edit" || type === "metadata") return "pencil";
+  return "disc";
+}
 
 /** `id` names its heading. */
 export function JobsCard(props: {
@@ -261,6 +344,11 @@ const JobCard = memo(function JobCard(props: {
   const report = result && "Ok" in result ? result.Ok : null;
   const type = jobType(job.request);
   const reads = READS.includes(type);
+  const metaSource = install ?? (transfer ? transfer[0] : (job.request?.source ?? null));
+  const metaOutput = report ? report.output : null;
+  const meta = useJobMeta(metaSource, metaOutput, !!remote);
+  const coverGlow = useCoverGlow(running ? meta?.cover : null);
+  const jobTitle = meta?.title && meta.title.toLowerCase() !== name.toLowerCase() ? meta.title : null;
   // Build's own jobs. Not a `patch_base` one: Workbench's patch tools send it too, and Build would drop the patch.
   const fromBuild = !!job.request && (type === "convert" || type === "pack") && !job.request.dlc?.length && !job.request.patch_base;
   const installable =
@@ -286,102 +374,131 @@ const JobCard = memo(function JobCard(props: {
 
   return (
     <article
-      className={`job ${jobType(job.request)}${remote ? " remote" : ""}`}
+      className={`job ${jobType(job.request)}${remote ? " remote" : ""}${running ? " is-running" : ""}${coverGlow.ready ? " lit" : ""}`}
+      style={coverGlow.style}
       aria-label={remote ? t.remoteLabel(name, remote.name) : name}
       ref={ref}
     >
-      <header className="job-head">
-        {job.request && !transfer && !install && !READS.includes(jobType(job.request)) && <FormatPill kind={targetKind(job.request)} />}
-        {pack && job.request && <span className="tag lz4">{packTag(t, pack, job.request)}</span>}
-        {edit && <span className="tag edit">{edit}</span>}
-        {transfer && <span className="tag transfer">{t.transfer}</span>}
-        {install && <span className="tag install">{installTag}</span>}
-        {!!job.request?.dlc?.length && <span className="tag violet">{t.dlc(job.request.dlc.length)}</span>}
-        {!!job.request?.patch_base && <span className="tag violet">{makesPatch(job) ? msg().workbench.makePatchTag : msg().workbench.patchTag}</span>}
-        {remote && (
-          <span className="tag green" title={t.remoteTitle(remote.name)}>
-            {remote.name}
-          </span>
-        )}
-        <div className="job-name">
-          <strong title={job.request && shown(job.request.output)}>{name}</strong>
-          {job.request && <PathLine path={install ?? (transfer ? transfer[0] : job.request.source)} prefix={t.from} />}
-        </div>
-        {/* An output on a peer (`flink://`) or a NAS has no local folder for the file manager to show. */}
-        {report && <CopyDetails job={job} report={report} />}
-        {installable && (
-          <button className="small" onClick={() => queueInstall([{ path: report.output, size: report.bytes }])}>
-            <Icon name="package" />
-            {installLabel}
-          </button>
-        )}
-        {!reads && !remote && result && "Ok" in result && (web || !isNetwork(job.request?.output)) && (
-          <button className="small" onClick={reveal}>
-            <Icon name={REVEAL_ICON} />
-            {revealLabel(t)}
-          </button>
-        )}
-        {canRetry && (
-          <button
-            className="small"
-            onClick={retry}
-            // Not `disabled`: a focused button that turns disabled drops focus to the page.
-            aria-disabled={retrying || undefined}
-            aria-busy={retrying || undefined}
-          >
-            <Icon name="refresh" />
-            {retrying ? t.retrying : t.retry}
-          </button>
-        )}
-        {canRetry && fromBuild && !props.retried && (
-          <button className="small" onClick={() => props.onEdit(job.request!)}>
-            <Icon name="convert" />
-            {t.editRetry}
-          </button>
-        )}
-        {result ? (
-          !remote && (
-            <button className="small" onClick={dismiss}>
-              {t.dismiss}
-            </button>
-          )
-        ) : (
-          <button
-            className={confirming ? "small danger" : "small"}
-            onClick={cancel}
-            // Not `disabled`: a focused button that turns disabled drops focus to the page.
-            aria-disabled={stopping}
-          >
-            {confirming ? t.stopJob : t.cancel}
-          </button>
-        )}
-        {/* Says what the second click does when the button turns into "Stop job?". */}
-        <span className="visually-hidden" role="status">
-          {confirming ? t.stopHint : ""}
-        </span>
-      </header>
-      {running && <SegmentBar job={job} frac={frac} alive={alive} label={`${name}: ${status}`} />}
-      {crumbs}
-      <p className="job-status">
-        <span className={`tag status ${tone}`}>
-          {status}
-        </span>
-        {running && (
-          <span className="meta">
-            <strong>{Math.floor(100 * frac)}%</strong>
-            {job.speed !== undefined && (
-              <>
-                {` · ${rateLabel(t, job.stage ?? "")} `}
-                <bdi>{prettyBytes(job.speed)}/s</bdi>
-              </>
+      <div className="job-shell">
+        <div
+          className={`job-cover-frame${running ? " running" : ""}${meta?.cover ? " has-cover" : ""}`}
+          style={running ? ({ "--p": frac } as CSSProperties) : undefined}
+          aria-hidden="true"
+        >
+          <div className="job-cover-inner">
+            {meta?.cover ? (
+              <img className="job-cover-img" src={meta.cover} alt="" />
+            ) : (
+              <span className="job-cover-fallback">
+                <Icon name={fallbackCoverIcon(type, !!job.request?.extract?.length)} />
+              </span>
             )}
-            {left && ` · ${left.step ? t.stepLeft(prettyDuration(left.ms)) : t.left(prettyDuration(left.ms))}`}
-            {step && ` · ${t.inStep(step)}`}
-          </span>
-        )}
-        {report && <ResultLine job={job} report={report} />}
-      </p>
-      {report && <ResultMore job={job} report={report} />}
+          </div>
+          {running && <span className="job-cover-pct">{Math.floor(100 * frac)}%</span>}
+        </div>
+        <div className="job-body">
+          <header className="job-head">
+            {job.request && !transfer && !install && !READS.includes(jobType(job.request)) && <FormatPill kind={targetKind(job.request)} />}
+            {pack && job.request && <span className="tag lz4">{packTag(t, pack, job.request)}</span>}
+            {edit && <span className="tag edit">{edit}</span>}
+            {transfer && <span className="tag transfer">{t.transfer}</span>}
+            {install && <span className="tag install">{installTag}</span>}
+            {!!job.request?.dlc?.length && <span className="tag violet">{t.dlc(job.request.dlc.length)}</span>}
+            {!!job.request?.patch_base && <span className="tag violet">{makesPatch(job) ? msg().workbench.makePatchTag : msg().workbench.patchTag}</span>}
+            {remote && (
+              <span className="tag green" title={t.remoteTitle(remote.name)}>
+                {remote.name}
+              </span>
+            )}
+            <div className="job-name">
+              <strong title={job.request && shown(job.request.output)}>{name}</strong>
+              {jobTitle && (
+                <span className="job-game-title muted">
+                  {jobTitle}
+                  {meta?.titleId && <span className="mono"> · {meta.titleId}</span>}
+                </span>
+              )}
+              {job.request && <PathLine path={install ?? (transfer ? transfer[0] : job.request.source)} prefix={t.from} />}
+            </div>
+            <div className="job-actions">
+              {/* An output on a peer (`flink://`) or a NAS has no local folder for the file manager to show. */}
+              {report && <CopyDetails job={job} report={report} />}
+              {installable && (
+                <button className="small" onClick={() => queueInstall([{ path: report.output, size: report.bytes }])}>
+                  <Icon name="package" />
+                  {installLabel}
+                </button>
+              )}
+              {!reads && !remote && result && "Ok" in result && (web || !isNetwork(job.request?.output)) && (
+                <button className="small" onClick={reveal}>
+                  <Icon name={REVEAL_ICON} />
+                  {revealLabel(t)}
+                </button>
+              )}
+              {canRetry && (
+                <button
+                  className="small"
+                  onClick={retry}
+                  // Not `disabled`: a focused button that turns disabled drops focus to the page.
+                  aria-disabled={retrying || undefined}
+                  aria-busy={retrying || undefined}
+                >
+                  <Icon name="refresh" />
+                  {retrying ? t.retrying : t.retry}
+                </button>
+              )}
+              {canRetry && fromBuild && !props.retried && (
+                <button className="small" onClick={() => props.onEdit(job.request!)}>
+                  <Icon name="convert" />
+                  {t.editRetry}
+                </button>
+              )}
+              {result ? (
+                !remote && (
+                  <button className="small" onClick={dismiss}>
+                    {t.dismiss}
+                  </button>
+                )
+              ) : (
+                <button
+                  className={confirming ? "small danger" : "small"}
+                  onClick={cancel}
+                  // Not `disabled`: a focused button that turns disabled drops focus to the page.
+                  aria-disabled={stopping}
+                >
+                  {confirming ? t.stopJob : t.cancel}
+                </button>
+              )}
+            </div>
+            {/* Says what the second click does when the button turns into "Stop job?". */}
+            <span className="visually-hidden" role="status">
+              {confirming ? t.stopHint : ""}
+            </span>
+          </header>
+          {running && <SegmentBar job={job} frac={frac} alive={alive} label={`${name}: ${status}`} />}
+          {crumbs}
+          <p className="job-status">
+            <span className={`tag status ${tone}`}>
+              {status}
+            </span>
+            {running && (
+              <span className="meta">
+                <strong>{Math.floor(100 * frac)}%</strong>
+                {job.speed !== undefined && (
+                  <>
+                    {` · ${rateLabel(t, job.stage ?? "")} `}
+                    <bdi>{prettyBytes(job.speed)}/s</bdi>
+                  </>
+                )}
+                {left && ` · ${left.step ? t.stepLeft(prettyDuration(left.ms)) : t.left(prettyDuration(left.ms))}`}
+                {step && ` · ${t.inStep(step)}`}
+              </span>
+            )}
+            {report && <ResultLine job={job} report={report} />}
+          </p>
+          {report && <ResultMore job={job} report={report} />}
+        </div>
+      </div>
       {pathShown && result && "Ok" in result && (
         <p className="out-box path-shown" ref={pathBox} tabIndex={-1} role="region" aria-label={`${name}: ${t.outputPath}`}>
           {result.Ok.output}
@@ -469,8 +586,10 @@ export async function retryJob(job: Job, dispatch: (a: Action) => void, still: (
 type Fact = "file" | "type" | "size" | "files" | "time";
 
 function kindOfPath(path: string): string {
-  const m = /\.(exfat|ffpkg|ffpfs|ffpfsc|pkg)$/i.exec(path);
-  return m ? m[1].toLowerCase() : "folder";
+  const m = /\.(exfat|ffpkg|ffpfs|ffpfsc|pkg|fpkg)$/i.exec(path);
+  if (!m) return "folder";
+  const ext = m[1].toLowerCase();
+  return ext === "fpkg" ? "pkg" : ext;
 }
 
 function outputType(r: ConvertRequest | undefined, output: string): string {
@@ -495,7 +614,7 @@ function outputType(r: ConvertRequest | undefined, output: string): string {
 
 /** A Make patch job: a base, a folder source and a `.pkg` output; a PS4 update folder's merge is told apart by core's log. */
 const makesPatch = ({ request: r, log }: Job) =>
-  !!r?.patch_base && r.format === "pkg" && !/\.pkg$/i.test(r.source) && !log.some((l) => l.startsWith("PS4 merge:"));
+  !!r?.patch_base && r.format === "pkg" && !/\.f?pkg$/i.test(r.source) && !log.some((l) => l.startsWith("PS4 merge:"));
 
 /** As label + text (the card and the copied summary alike). */
 function resultFacts(job: Job, report: JobReport, shown: (p: string) => string): [Fact, string][] {

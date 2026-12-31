@@ -1,25 +1,130 @@
 name: Release
 
-# A `v*` tag builds the macOS, Windows, Linux and PS5 releases and creates a *draft* GitHub Release
-# of single files, no archives: per desktop platform and arch (macOS, Windows and Linux; arm64 and
-# x86-64) the app (a .dmg, an .exe, an .AppImage) and the bare ps5-dump-forge CLI (on Linux static,
-# musl), the PS5 payload (one plain .elf), SHA256SUMS, payloads.json (the payload's catalog for
-# ps5-payload-manager); the licences are in the source (GitHub's own archive of the tag); publishing the draft is a manual step on GitHub, after checking its assets.
-# `workflow_dispatch` is a dry run, even on a tag: same build, artifact kept on the run,
-# nothing published.
+# A `v*` tag push (or manual `workflow_dispatch` with publish_release=true) builds the macOS,
+# Windows, Linux, PS5, and Android releases and publishes a GitHub Release of single standalone
+# files — NO zip archives: per desktop platform and arch (macOS, Windows, Linux; arm64 and x86-64)
+# the app (.dmg, .exe, .AppImage) and bare CLI, the PS5 payload (.elf), Android ARM64 (.apk),
+# SHA256SUMS, and payloads.json.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish all standalone platform binaries (no zip) to GitHub Releases"
+        type: boolean
+        default: true
+      release_tag:
+        description: "Release tag (optional; defaults to v<Cargo.toml version>)"
+        type: string
+        required: false
+        default: ""
+      source_sha:
+        description: "Exact commit to build (required from validated upstream sync; optional manually)"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ inputs.release_tag || github.ref }}
+  cancel-in-progress: false
+
 env:
   CARGO_TERM_COLOR: always
+  # Tag pushes keep their tag ref. Dispatches are pinned to an exact commit so a later branch
+  # push cannot change what is built after validation. The version script verifies this SHA too.
+  RELEASE_REF: ${{ inputs.source_sha || (github.event_name == 'workflow_dispatch' && github.sha) || github.ref }}
+  FORGE_RELEASE_SHA: ${{ github.event_name == 'workflow_dispatch' && (inputs.source_sha || github.sha) || '' }}
 
 jobs:
+  meta:
+    name: Validate release source, tag, and upstream changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      cargo_ver: ${{ steps.meta.outputs.cargo_ver }}
+      source_sha: ${{ steps.meta.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          persist-credentials: false
+      - name: Check the versions and exact source commit
+        run: scripts/check-versions.sh
+      - name: Resolve tag, check collisions, and fetch matching upstream changelog
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+          PUBLISH_RELEASE: ${{ (github.event_name == 'push' && github.ref_type == 'tag') || inputs.publish_release }}
+        run: |
+          set -euo pipefail
+          cargo_ver=$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n1)
+          if [[ "$EVENT_NAME" == push && "$REF_TYPE" == tag ]]; then
+            tag="$REF_NAME"
+          elif [[ -n "$REQUESTED_TAG" ]]; then
+            tag="$REQUESTED_TAG"
+          else
+            tag="v$cargo_ver"
+          fi
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9._-]+)?$ ]]; then
+            echo "::error::Invalid release tag '$tag'; expected v<Cargo version> with an optional suffix."
+            exit 1
+          fi
+          case "$tag" in
+            "v$cargo_ver"|"v$cargo_ver"-*) ;;
+            *)
+              echo "::error::Release tag $tag does not match Cargo version $cargo_ver."
+              exit 1
+              ;;
+          esac
+          git check-ref-format "refs/tags/$tag"
+          source_sha=$(git rev-parse HEAD)
+          if [[ "$PUBLISH_RELEASE" == "true" ]]; then
+            if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
+              echo "::error::Release $tag already exists in $GH_REPO; refusing to overwrite its assets."
+              exit 1
+            fi
+          fi
+          upstream_tag="v$cargo_ver"
+          : > upstream_notes.md
+          if upstream_body=$(gh api "repos/quer3q/ps5-dump-forge/releases/tags/$upstream_tag" --jq '.body // ""' 2>/dev/null); then
+            if [[ -n "${upstream_body//[[:space:]]/}" ]]; then
+              {
+                echo "## Upstream Changelog ($upstream_tag)"
+                echo
+                printf '%s\n' "$upstream_body"
+              } > upstream_notes.md
+            fi
+          elif [[ "$tag" == "$upstream_tag" ]]; then
+            echo "::error::Upstream release $upstream_tag not found in quer3q/ps5-dump-forge; refusing to publish an unverified stable release."
+            exit 1
+          else
+            echo "::warning::Upstream release $upstream_tag not found; continuing prerelease $tag without upstream changelog."
+          fi
+          echo "Release source $source_sha, tag $tag, version $cargo_ver"
+          {
+            echo "tag=$tag"
+            echo "cargo_ver=$cargo_ver"
+            echo "source_sha=$source_sha"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: meta-upstream-notes
+          path: upstream_notes.md
+          if-no-files-found: error
+          retention-days: 3
+
   macos:
+    needs: meta
     # Per arch (arm64, x86-64; one run builds both): a .dmg of PS5 Dump Forge.app (no CLI inside)
     # and the bare CLI, ad-hoc signed. The x86-64 CLI's smoke run goes through Rosetta.
     runs-on: macos-15
@@ -27,6 +132,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
       - name: Check the versions agree (and match the tag)
         run: scripts/check-versions.sh
@@ -53,6 +159,7 @@ jobs:
           retention-days: 3
 
   windows:
+    needs: meta
     # The app (PS5 Dump Forge.exe, renamed) and the CLI as two bare .exe per arch (MSVC, built
     # natively on each runner), unsigned; the app uses the installed (Evergreen) WebView2 Runtime.
     name: windows (${{ matrix.arch }})
@@ -74,6 +181,7 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
       - name: Check the versions agree (and match the tag)
         run: scripts/check-versions.sh
@@ -95,6 +203,7 @@ jobs:
           retention-days: 3
 
   linux:
+    needs: meta
     # The AppImage itself, unsigned, one per arch, built natively on each runner (the CLI is
     # linux-musl's). ubuntu-22.04, not -latest: the app needs the build host's glibc (2.35) or newer.
     name: linux (${{ matrix.arch }})
@@ -111,6 +220,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
       - name: Check the versions agree (and match the tag)
         run: scripts/check-versions.sh
@@ -138,6 +248,7 @@ jobs:
           retention-days: 3
 
   linux-musl:
+    needs: meta
     # The CLI alone, static (x86-64 and arm64 musl; PR #57: a NAS, Alpine, an old glibc), the web UI
     # embedded for `serve`. Built in the pinned Rust's Alpine image (scripts/release-linux-musl.sh),
     # natively on each runner (the image is multi-arch).
@@ -155,6 +266,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
       - name: Check the versions agree (and match the tag)
         run: scripts/check-versions.sh
@@ -180,6 +292,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
       - name: Check the versions agree (and match the tag)
         run: scripts/check-versions.sh
@@ -196,20 +309,94 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  android:
+    needs: meta
+    # ARM64-only (arm64-v8a / aarch64-linux-android) Tauri 2 Android RELEASE APK.
+    name: android (arm64-v8a release APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANDROID_COMPILE_SDK: "35"
+      ANDROID_BUILD_TOOLS: "35.0.0"
+      ANDROID_NDK_VERSION: "27.2.12479018"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          persist-credentials: false
+      - name: Check the versions agree (and match the tag)
+        run: scripts/check-versions.sh
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - name: Install Android SDK components & NDK (ARM64 only)
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMGR" --licenses >/dev/null || true
+          "$SDKMGR" \
+            "platform-tools" \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "ndk;${ANDROID_NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$SDK/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+      - name: The pinned Rust (aarch64-linux-android ONLY)
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add aarch64-linux-android
+          rustc -Vv
+          rustup target list --installed
+      - name: Build, sign, and verify ARM64-only RELEASE APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: scripts/release-android.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-android
+          path: dist/ps5-dump-forge-*-android-arm64.apk
+          if-no-files-found: error
+          retention-days: 3
+
   publish:
     # One array entry per platform job (the windows and linux matrix legs all upload release-* artifacts).
-    needs: [macos, windows, linux, linux-musl, ps5]
-    # Only a real tag push creates the draft; a workflow_dispatch run stays a dry run.
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [meta, macos, windows, linux, linux-musl, ps5, android]
+    # Publish when all core platforms succeed even if macos runner is cancelled/queued out.
+    if: >-
+      always() &&
+      ((github.event_name == 'push' && github.ref_type == 'tag') ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish_release)) &&
+      needs.meta.result == 'success' &&
+      needs.windows.result == 'success' &&
+      needs.linux.result == 'success' &&
+      needs.linux-musl.result == 'success' &&
+      needs.ps5.result == 'success' &&
+      needs.android.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: write
     steps:
-      # The checkout is for scripts/make-payloads-json.sh and Cargo.toml's version.
+      # The checkout is for scripts/make-payloads-json.sh and an independent source check.
       - uses: actions/checkout@v7
         with:
+          ref: ${{ env.RELEASE_REF }}
           persist-credentials: false
+      - name: Recheck the versions and exact source commit
+        run: scripts/check-versions.sh
+      # Download the matching upstream changelog resolved in meta.
+      - uses: actions/download-artifact@v8
+        with:
+          name: meta-upstream-notes
+          path: .
       # Every platform job uploads a `release-*` artifact; merge them all into dist/.
       - uses: actions/download-artifact@v8
         with:
@@ -217,39 +404,64 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Recompute SHA256SUMS over every platform's files
+        env:
+          MACOS_RESULT: ${{ needs.macos.result }}
+          BIN_VER: ${{ needs.meta.outputs.cargo_ver }}
         run: |
           cd dist
           rm -f SHA256SUMS
-          # merge-multiple lets a mislabelled leg overwrite another's file, or a leg go missing:
-          # require exactly the thirteen binaries of this tag before checksumming.
-          ver=${GITHUB_REF_NAME#v}
+          # Require all 10 core standalone binaries; include the 4 macOS binaries when macos succeeded.
+          ver="$BIN_VER"
           {
             for a in arm64 x86-64; do
-              echo "ps5-dump-forge-$ver-macos-$a.dmg"
-              echo "ps5-dump-forge-cli-$ver-macos-$a"
+              if [[ "$MACOS_RESULT" == "success" ]]; then
+                echo "ps5-dump-forge-$ver-macos-$a.dmg"
+                echo "ps5-dump-forge-cli-$ver-macos-$a"
+              fi
               echo "ps5-dump-forge-$ver-windows-$a.exe"
               echo "ps5-dump-forge-cli-$ver-windows-$a.exe"
               echo "ps5-dump-forge-$ver-linux-$a.AppImage"
               echo "ps5-dump-forge-cli-$ver-linux-$a"
             done
             echo "ps5-dump-forge-$ver-ps5.elf"
+            echo "ps5-dump-forge-$ver-android-arm64.apk"
           } | LC_ALL=C sort > ../expected.txt
+          if [[ "$MACOS_RESULT" != "success" ]]; then
+            echo "::warning::macOS job ended with '$MACOS_RESULT'; publishing all other standalone platform binaries."
+          fi
           printf '%s\n' * | LC_ALL=C sort | diff ../expected.txt - || { echo "::error::dist/ does not hold exactly the expected files"; exit 1; }
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
       # The catalog for ps5-payload-manager: this release's .elf and its SHA-256. It is written
       # after SHA256SUMS and the check above, so neither lists it (it is not a binary).
       - name: Write payloads.json
-        run: scripts/make-payloads-json.sh "dist/ps5-dump-forge-${GITHUB_REF_NAME#v}-ps5.elf" dist/payloads.json
-      # gh is preinstalled on the runner; no third-party release action needed.
-      - name: Create the GitHub Release
+        env:
+          BIN_VER: ${{ needs.meta.outputs.cargo_ver }}
+          PAYLOADS_TAG: ${{ needs.meta.outputs.tag }}
+        run: scripts/make-payloads-json.sh "dist/ps5-dump-forge-$BIN_VER-ps5.elf" dist/payloads.json
+      # gh is preinstalled on the runner; uploads every standalone binary unzipped directly to the Release.
+      - name: Publish the GitHub Release (standalone unzipped files)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          REL_TAG: ${{ needs.meta.outputs.tag }}
+          BIN_VER: ${{ needs.meta.outputs.cargo_ver }}
+          SOURCE_SHA: ${{ needs.meta.outputs.source_sha }}
+          MACOS_RESULT: ${{ needs.macos.result }}
         run: |
-          ver=${GITHUB_REF_NAME#v}
+          set -euo pipefail
           {
-            echo "Every download is one file, no archive: the app, or the ps5-dump-forge command-line tool (ps5-dump-forge-cli-...; it also runs the web UI with \`serve\`). Pick your system and arch (arm64 or x86-64)."
+            if [[ -s upstream_notes.md ]]; then
+              cat upstream_notes.md
+              echo
+              echo "---"
+              echo
+            fi
+            echo "Every download is a single standalone file (no .zip archive): app, CLI, PS5 payload (.elf), or Android ARM64 (.apk)."
+            if [[ "$MACOS_RESULT" != "success" ]]; then
+              echo
+              echo "> Note: macOS build was unavailable in this run (\`$MACOS_RESULT\`), so macOS binaries are omitted."
+            fi
             echo
             echo "macOS 11 or later: open the macos-arm64 (Apple Silicon) or macos-x86-64 (Intel) .dmg and drag PS5 Dump Forge to Applications. It is ad-hoc signed only (not notarized): on the first launch macOS refuses it; open System Settings > Privacy & Security and choose \"Open Anyway\". The CLI: chmod +x it first (the same Open Anyway step applies)."
             echo
@@ -259,17 +471,35 @@ jobs:
             echo
             echo "Update the CLI in place with \`ps5-dump-forge update --install\` (checked against SHA256SUMS); the app tells you when a release is out."
             echo
-            echo "PS5 (jailbroken, with an ELF loader): load ps5-dump-forge-$ver-ps5.elf, e.g. send it to elfldr's port 9021 or list it in the webkit autoloader's autoload.txt, then open http://<ps5-ip>:8095 in a browser."
+            echo "Android 8.0 or later (ARM64 / arm64-v8a only): install ps5-dump-forge-$BIN_VER-android-arm64.apk. Supports optional All Files Access (MANAGE_EXTERNAL_STORAGE) for direct internal storage, SD card, and USB OTG file management. Note: builds signed with a temporary key cannot update in place over a build signed with a different key."
+            echo
+            echo "PS5 (jailbroken, with an ELF loader): load ps5-dump-forge-$BIN_VER-ps5.elf, e.g. send it to elfldr's port 9021 or list it in the webkit autoloader's autoload.txt, then open http://<ps5-ip>:8095 in a browser."
             echo "The web UI has no access control: use it on a trusted network."
             echo "ps5-payload-manager: add https://github.com/$GITHUB_REPOSITORY/releases/latest/download/payloads.json as a custom repository to install and update the payload there (payloads.json carries the .elf's SHA-256)."
             echo
-            echo "SHA256SUMS lists every app, CLI and .elf. README, LICENSE (GPL-3.0), the UnRAR license and THIRD-PARTY-NOTICES.md are in the source archives below, the complete corresponding source of this release."
-            case "$GITHUB_REF_NAME" in *-*)
+            echo "SHA256SUMS lists every app, CLI, .elf, and .apk. README, LICENSE (GPL-3.0), the UnRAR license and THIRD-PARTY-NOTICES.md are in the source archives below, the complete corresponding source of this release."
+            case "$REL_TAG" in *-*)
               echo
               echo "Test release: not every format has been tested on a console yet. Keep the original dump." ;;
             esac
           } > notes.md
-          # A tag with a suffix (v0.0.1-pre) becomes a pre-release.
-          pre=; case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/* --draft $pre \
-            --verify-tag --title "PS5 Dump Forge $GITHUB_REF_NAME" --notes-file notes.md
+          pre=(); case "$REL_TAG" in *-*) pre=(--prerelease) ;; esac
+          # Reusing a tag is safe only when it already names this exact source. Never move a tag
+          # or clobber an existing release's assets; a retry needs a new, unique tag instead.
+          tag_lines=$(git ls-remote origin "refs/tags/$REL_TAG" "refs/tags/$REL_TAG^{}")
+          if [[ -n "$tag_lines" ]]; then
+            existing_sha=$(printf '%s\n' "$tag_lines" | awk -v ref="refs/tags/$REL_TAG^{}" '$2 == ref {print $1}')
+            if [[ -z "$existing_sha" ]]; then
+              existing_sha=$(printf '%s\n' "$tag_lines" | awk -v ref="refs/tags/$REL_TAG" '$2 == ref {print $1}')
+            fi
+            if [[ "$existing_sha" != "$SOURCE_SHA" ]]; then
+              echo "::error::Tag $REL_TAG already points to $existing_sha, not the validated source $SOURCE_SHA."
+              exit 1
+            fi
+          fi
+          if gh release view "$REL_TAG" >/dev/null 2>&1; then
+            echo "::error::Release $REL_TAG already exists; refusing to overwrite its assets. Choose a new tag."
+            exit 1
+          fi
+          gh release create "$REL_TAG" dist/* "${pre[@]}" \
+            --target "$SOURCE_SHA" --title "PS5 Dump Forge $REL_TAG" --notes-file notes.md

@@ -23,6 +23,8 @@ import type { IconName } from "./icons";
 import { Storage } from "./Storage";
 import { Transfer } from "./Transfer";
 import { stepTab, watchShoulders, type Step } from "./shoulders";
+import { AndroidPermissionModal } from "./AndroidPermissionModal";
+import { MobileNav, type MobileNavItem } from "./MobileNav";
 import { UpdateToast } from "./UpdateToast";
 import { jobName, sourceLine } from "./JobList";
 import { isCancelled, jobsReducer, remoteJobs, timeLeft, type Job } from "./jobs";
@@ -31,6 +33,8 @@ import { useOnlineCount, useRemoteJobs } from "./useConnectState";
 type Tab = "build" | "workbench" | "queue" | "storage" | "transfer" | "connect" | "settings" | "install";
 /** The rail's order, which L2 / R2 and the arrow keys step through. */
 const TAB_ORDER: readonly Tab[] = ["build", "queue", "transfer", "workbench", "storage", "install", "connect", "settings"];
+/** The 4 primary destinations pinned to the mobile bottom navigation bar. */
+const MOBILE_BOTTOM_TABS: readonly Tab[] = ["build", "queue", "workbench", "settings"];
 const TAB_ICON: Record<Tab, IconName> = {
   build: "convert",
   workbench: "anvil",
@@ -232,6 +236,35 @@ export function App() {
       )}
     </>
   );
+  const mobileQueueBadge = (
+    <>
+      {pending > 0 && (
+        <span className="mobile-nav-badge" aria-hidden="true">
+          {pending}
+        </span>
+      )}
+      {marked.length > 0 && (
+        <span className={`mobile-nav-unseen${unseenFailed ? " failed" : ""}`} aria-hidden="true" />
+      )}
+    </>
+  );
+  const mobileItems: MobileNavItem<Tab>[] = [
+    { id: "build", icon: TAB_ICON.build, label: rail.build, group: "primary" },
+    { id: "queue", icon: TAB_ICON.queue, label: rail.queue, badge: pending > 0 || marked.length > 0 ? mobileQueueBadge : undefined, group: "primary" },
+    { id: "workbench", icon: TAB_ICON.workbench, label: t.workbench, group: "primary" },
+    { id: "settings", icon: TAB_ICON.settings, label: rail.settings, group: "primary" },
+    { id: "transfer", icon: TAB_ICON.transfer, label: rail.transfer, group: "more" },
+    { id: "storage", icon: TAB_ICON.storage, label: t.storage, group: "more" },
+    { id: "install", icon: TAB_ICON.install, label: rail.install, group: "more" },
+    {
+      id: "connect",
+      icon: TAB_ICON.connect,
+      label: t.connect,
+      connDot: <span className={online > 0 ? "mobile-drawer-conn on" : "mobile-drawer-conn"} aria-hidden="true" />,
+      group: "more",
+    },
+  ];
+
   const allJobs = [...remote, ...jobs];
 
   const [quitError, setQuitError] = useState<string | null>(null);
@@ -379,6 +412,51 @@ export function App() {
             <GitHubLink />
           </div>
         </nav>
+        <MobileNav
+          value={tab}
+          onChange={goTo}
+          items={mobileItems}
+          bottomIds={MOBILE_BOTTOM_TABS}
+          pendingCount={pending}
+          unseenCount={marked.length}
+          unseenFailed={unseenFailed > 0}
+          drawerFooter={(closeDrawer) => (
+            <>
+              {web && offline && (
+                <span className="tag orange" aria-hidden="true">
+                  {t.offline}
+                </span>
+              )}
+              <button
+                type="button"
+                className="rail-item"
+                onClick={() => {
+                  closeDrawer();
+                  openConnect();
+                }}
+                title={online > 0 ? t.connected(online) : t.disconnected}
+              >
+                <span className={online > 0 ? "conn-dot on" : "conn-dot"} aria-hidden="true" />
+                <span>{online > 0 ? t.connected(online) : t.disconnected}</span>
+              </button>
+              {web && (
+                <button
+                  type="button"
+                  className="rail-item"
+                  onClick={() => {
+                    closeDrawer();
+                    askStop();
+                  }}
+                  title={t.stop}
+                >
+                  <Icon name="power" />
+                  <span>{t.stop}</span>
+                </button>
+              )}
+              <GitHubLink />
+            </>
+          )}
+        />
         <div className="content">
         {/* Screens stay mounted so a half-filled form survives a tab switch. */}
         <main>
@@ -477,6 +555,7 @@ export function App() {
         </div>
         {/* A newer release (checked once per start); inert with the screens under the quit prompt. */}
         <UpdateToast onShow={setToast} />
+        <AndroidPermissionModal />
       </div>
       {/* Another device asks to pair: Allow or Deny, over whatever screen or dialog is open (a
           portal outside the root `openOverlay` makes inert); not under the quit prompt. */}

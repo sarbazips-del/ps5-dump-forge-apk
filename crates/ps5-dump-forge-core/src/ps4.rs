@@ -31,7 +31,7 @@ pub(crate) fn is_ps4_pkg(path: &Path) -> bool {
     use std::io::Read;
     let mut magic = [0u8; 4];
     path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("pkg"))
+        .is_some_and(|e| e.eq_ignore_ascii_case("pkg") || e.eq_ignore_ascii_case("fpkg"))
         && std::fs::File::open(path)
             .and_then(|mut f| f.read_exact(&mut magic))
             .is_ok_and(|()| ps4_pkg::is_ps4_magic(&magic))

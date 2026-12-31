@@ -37,7 +37,9 @@ pub(crate) fn refusal(req: &ConvertRequest, make_patch: bool) -> Option<&'static
         return Some("the update is written on this device: choose an output folder here");
     }
     let other = req.format != Format::Pkg
-        || !(base.extension()).is_some_and(|e| e.eq_ignore_ascii_case("pkg"))
+        || !base
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("pkg") || e.eq_ignore_ascii_case("fpkg"))
         || req.install.is_some()
         || !req.transfer.is_empty()
         || !req.extract.is_empty()

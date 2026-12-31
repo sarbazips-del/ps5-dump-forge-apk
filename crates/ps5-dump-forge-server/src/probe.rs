@@ -4,16 +4,16 @@
 // ponytail: one pick when several answer (the order above); the others aren't reported. A name
 // is probed at one address (IPv4 preferred): a device reachable only at another isn't found.
 
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs};
 use std::sync::mpsc;
 use std::time::Duration;
 
 use ps5_dump_forge_flink::{Conn, MAX_CONTROL_BODY, Me, introduce};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-const WAIT: Duration = Duration::from_millis(1500);
-const ASK: Duration = Duration::from_secs(1);
+const WAIT: Duration = Duration::from_millis(2500);
+const ASK: Duration = Duration::from_millis(1500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -50,14 +50,30 @@ const PORTS: Ports = Ports {
     ftp: crate::nas::FTP_PORT,
 };
 
+/// Strips pasted URL scheme (`http://`, `https://`), path, query, or fragment (`/#connect`).
+fn normalize_address(raw: &str) -> String {
+    let mut s = raw.trim();
+    for scheme in ["http://", "https://"] {
+        if s.len() >= scheme.len() && s[..scheme.len()].eq_ignore_ascii_case(scheme) {
+            s = &s[scheme.len()..];
+            break;
+        }
+    }
+    if let Some((before, _)) = s.split_once(['/', '?', '#']) {
+        s = before;
+    }
+    s.trim().to_string()
+}
+
 /// What answers at `address`; a Forge must be on a local network, a NAS needn't.
 pub fn probe(address: &str, me: &Me) -> io::Result<Probe> {
     probe_on(address, me, &PORTS)
 }
 
 pub(crate) fn probe_on(address: &str, me: &Me, ports: &Ports) -> io::Result<Probe> {
+    let cleaned = normalize_address(address);
     // Port 0 = none given (`parse_host` refuses a typed 0).
-    let (host, given) = crate::nas::parse_host(address, None, 0)?;
+    let (host, given) = crate::nas::parse_host(&cleaned, None, 0)?;
     let nothing = || {
         io::Error::new(
             io::ErrorKind::NotFound,
@@ -87,7 +103,7 @@ pub(crate) fn probe_on(address: &str, me: &Me, ports: &Ports) -> io::Result<Prob
     } else {
         [(Kind::Ftp, given), (Kind::Nfs, given), (Kind::Smb, given)]
     };
-    let (forge, nas) = std::thread::scope(|s| {
+    let (forge_res, nas) = std::thread::scope(|s| {
         let forge = s.spawn(|| forge(base, given, me, ports));
         let checks: Vec<_> = order
             .iter()
@@ -97,8 +113,14 @@ pub(crate) fn probe_on(address: &str, me: &Me, ports: &Ports) -> io::Result<Prob
             .into_iter()
             .map(|c| c.join().unwrap_or(false))
             .collect();
-        (forge.join().ok().flatten(), nas)
+        let f = forge.join().unwrap_or(ForgeCheck::None);
+        (f, nas)
     });
+    let (forge, forge_err) = match forge_res {
+        ForgeCheck::Found(p, n) => (Some((p, n)), None),
+        ForgeCheck::Err(e) => (None, Some(e)),
+        ForgeCheck::None => (None, None),
+    };
     let nas = order
         .iter()
         .zip(nas)
@@ -122,7 +144,12 @@ pub(crate) fn probe_on(address: &str, me: &Me, ports: &Ports) -> io::Result<Prob
         },
         (_, _, Some(n)) => n,
         (_, None, None) if far => return Err(crate::connect::not_local(ip)),
-        (_, None, None) => return Err(nothing()),
+        (_, None, None) => {
+            if let Some(err) = forge_err {
+                return Err(err);
+            }
+            return Err(nothing());
+        }
     };
     Ok(pick)
 }
@@ -222,9 +249,64 @@ fn ftp_banner(addr: SocketAddr) -> io::Result<String> {
     })
 }
 
+enum ForgeCheck {
+    Found(u16, String),
+    Err(io::Error),
+    None,
+}
+
+#[derive(Deserialize)]
+struct HttpConnectState {
+    device: HttpConnectDevice,
+}
+
+#[derive(Deserialize)]
+struct HttpConnectDevice {
+    key_id: String,
+    port: u16,
+    #[serde(default)]
+    listen_error: Option<String>,
+}
+
+/// Queries `GET /api/connect/state` on a PS5/host HTTP port (e.g. 8095) when UDP/FLINK probing
+/// fails or the user pasted the QR URL (`http://ip:8095/#connect`).
+fn probe_http_state(base: SocketAddr, http_port: u16) -> Option<HttpConnectDevice> {
+    let mut at = base;
+    at.set_port(http_port);
+    let host_hdr = base.ip().to_string();
+    bounded(at, move |mut tcp| {
+        tcp.set_read_timeout(Some(WAIT))?;
+        tcp.set_write_timeout(Some(WAIT))?;
+        let req = format!(
+            "GET /api/connect/state HTTP/1.1\r\nHost: {host_hdr}\r\nConnection: close\r\n\r\n"
+        );
+        tcp.write_all(req.as_bytes())?;
+        let mut resp = Vec::new();
+        tcp.take(64 * 1024).read_to_end(&mut resp)?;
+        let text = String::from_utf8_lossy(&resp);
+        if !text.starts_with("HTTP/1.1 200") && !text.starts_with("HTTP/1.0 200") {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "not forge http"));
+        }
+        let body = text
+            .split_once("\r\n\r\n")
+            .or_else(|| text.split_once("\n\n"))
+            .map(|(_, b)| b.trim())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "no body"))?;
+        let state: HttpConnectState = serde_json::from_str(body)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        Ok(state.device)
+    })
+    .ok()
+}
+
+fn is_perm_denied(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(1)
+}
+
 /// A Forge as (FLINK port, name): a Hello on the port its discovery reply names, else on `port`
-/// or 9883. Off the local network no Hello is sent (it names this device).
-fn forge(base: SocketAddr, port: u16, me: &Me, ports: &Ports) -> Option<(u16, String)> {
+/// or 9883. Also queries the HTTP UI port (8095) as fallback so pasted QR URLs and non-default
+/// FLINK ports work, and surfaces real OS/VPN errors instead of hiding them.
+fn forge(base: SocketAddr, port: u16, me: &Me, ports: &Ports) -> ForgeCheck {
     let ip = base.ip();
     let asked = match ip {
         IpAddr::V4(v4) => crate::discovery::ask(SocketAddrV4::new(v4, ports.discovery), ASK)
@@ -234,16 +316,103 @@ fn forge(base: SocketAddr, port: u16, me: &Me, ports: &Ports) -> Option<(u16, St
         IpAddr::V6(_) => None,
     };
     if !crate::connect::is_local(ip) {
-        return asked.map(|n| (n.port, n.name));
+        return match asked {
+            Some(n) => ForgeCheck::Found(n.port, n.name),
+            None => ForgeCheck::None,
+        };
     }
-    let port = asked.map_or(if port == 0 { ports.flink } else { port }, |n| n.port);
+
+    // If user typed/pasted the HTTP port (8095), query `/api/connect/state` directly first.
+    let mut http_me: Option<(u16, HttpConnectDevice)> = None;
+    let try_http_port = if port == crate::DEFAULT_PORT {
+        Some(port)
+    } else if port == 0 {
+        Some(crate::DEFAULT_PORT)
+    } else {
+        None
+    };
+    if let Some(hp) = try_http_port
+        && asked.is_none()
+        && port == crate::DEFAULT_PORT
+        && let Some(info) = probe_http_state(base, hp)
+    {
+        http_me = Some((hp, info));
+    }
+
+    let flink_port = if let Some(n) = &asked {
+        n.port
+    } else if let Some((_, info)) = &http_me {
+        if info.port != 0 {
+            info.port
+        } else {
+            ports.flink
+        }
+    } else if port == 0 || port == crate::DEFAULT_PORT {
+        ports.flink
+    } else {
+        port
+    };
+
     let mut at = base;
-    at.set_port(port);
-    let me = me.clone();
+    at.set_port(flink_port);
+    let me_clone = me.clone();
     let hello = bounded(at, move |tcp| {
-        introduce(&mut Conn::new(tcp, MAX_CONTROL_BODY, WAIT)?, &me)
+        introduce(&mut Conn::new(tcp, MAX_CONTROL_BODY, WAIT)?, &me_clone)
     });
-    Some((port, hello.ok()?.name))
+    if let Ok(h) = hello {
+        return ForgeCheck::Found(flink_port, h.name);
+    }
+    let first_err = hello.unwrap_err();
+
+    // If default FLINK probe failed on a plain IP (or no port), check HTTP 8095 fallback to
+    // discover a custom FLINK port or produce a clear diagnostic message.
+    if http_me.is_none()
+        && let Some(hp) = try_http_port
+        && let Some(info) = probe_http_state(base, hp)
+    {
+        if info.key_id != me.key_id && info.port != 0 && info.port != flink_port {
+            let mut alt = base;
+            alt.set_port(info.port);
+            let me_alt = me.clone();
+            if let Ok(h) = bounded(alt, move |tcp| {
+                introduce(&mut Conn::new(tcp, MAX_CONTROL_BODY, WAIT)?, &me_alt)
+            }) {
+                return ForgeCheck::Found(info.port, h.name);
+            }
+        }
+        http_me = Some((hp, info));
+    }
+
+    if let Some((hp, info)) = http_me {
+        let msg = if let Some(le) = info.listen_error {
+            format!(
+                "PS5 Dump Forge web UI answered at {ip}:{hp}, but Connect is not listening on \
+                 the remote device: {le}"
+            )
+        } else {
+            let hint = if is_perm_denied(&first_err) {
+                " (a VPN or firewall is blocking local LAN access on this device)"
+            } else {
+                ""
+            };
+            format!(
+                "PS5 Dump Forge web UI answered at {ip}:{hp}, but Connect port {flink_port} \
+                 failed: {first_err}{hint}"
+            )
+        };
+        return ForgeCheck::Err(io::Error::new(first_err.kind(), msg));
+    }
+
+    if is_perm_denied(&first_err) {
+        return ForgeCheck::Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "cannot connect to {ip}:{flink_port}: {first_err} (if a VPN is active on this \
+                 phone, bypass or pause it for local LAN)"
+            ),
+        ));
+    }
+    ForgeCheck::None
 }
 
 #[cfg(test)]
@@ -259,6 +428,39 @@ mod tests {
             platform: "macos".into(),
             port: 9883,
         }
+    }
+
+    #[test]
+    fn normalize_address_strips_qr_url() {
+        let qr = normalize_address("http://10.90.70.183:8095/#connect");
+        assert_eq!(qr, "10.90.70.183:8095");
+        assert_eq!(normalize_address("https://10.90.70.183/"), "10.90.70.183");
+        assert_eq!(normalize_address(" 10.90.70.183 "), "10.90.70.183");
+    }
+
+    #[test]
+    fn discovers_http_fallback_error_when_flink_unreachable() {
+        let http = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = http.local_addr().unwrap().port();
+        let closed_flink = closed();
+        let t = std::thread::spawn(move || {
+            let (mut s, _) = http.accept().unwrap();
+            let mut buf = [0u8; 512];
+            let _ = s.read(&mut buf);
+            let key = "b".repeat(32);
+            let body = format!(
+                "{{\"device\":{{\"key_id\":\"{key}\",\"port\":{closed_flink},\"listen_error\":null}}}}"
+            );
+            let len = body.len();
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len}\r\n\r\n{body}"
+            );
+            let _ = s.write_all(resp.as_bytes());
+        });
+        let info = probe_http_state("127.0.0.1:0".parse().unwrap(), port).unwrap();
+        assert_eq!(info.port, closed_flink);
+        assert_eq!(info.listen_error, None);
+        t.join().unwrap();
     }
 
     /// A port nothing listens on (TCP and UDP alike, as far as the test goes).

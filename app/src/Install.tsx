@@ -74,7 +74,7 @@ export function Install(props: { dispatch: (a: Action) => void; onQueue: () => v
   const add = () =>
     run(async () => {
       setLine(null);
-      const paths = await pickFiles({ directory: false, title: t.pickTitle, extensions: ["pkg"] }).catch(() => null);
+      const paths = await pickFiles({ directory: false, title: t.pickTitle, extensions: ["pkg", "fpkg"] }).catch(() => null);
       // ponytail: a picked file shows its name only; a queued one shows what its sender knew.
       if (paths?.length) addInstall(paths.map((path) => ({ path })));
     });

@@ -75,7 +75,7 @@ fn is_link(ty: FileType, _meta: impl FnOnce() -> Option<fs::Metadata>) -> bool {
 
 fn is_pkg(name: &str) -> bool {
     name.rsplit_once('.')
-        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pkg"))
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pkg") || ext.eq_ignore_ascii_case("fpkg"))
 }
 
 struct Walk<'a> {

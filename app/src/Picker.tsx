@@ -3,6 +3,7 @@
 
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import { androidPickFile, androidPickFolder, androidText, isAndroid } from "./android";
 import { errorText, prettyBytes, runtimePlatform } from "./api";
 import { NAS_PORT, type NasProtocol } from "./peers";
 import { Dots, FOCUSABLE, Modal, openOverlay, pairPromptUp, panelId, tabId, TabList } from "./common";
@@ -187,7 +188,7 @@ function shows(o: PickOptions, e: Entry): boolean {
 const MAX_ROWS = 2000;
 const UP = "\u0000up";
 
-const IMAGES = ["exfat", "ffpkg", "ffpfs", "ffpfsc", "pkg"];
+const IMAGES = ["exfat", "ffpkg", "ffpfs", "ffpfsc", "pkg", "fpkg"];
 /** common.tsx's ARCHIVE_EXTENSIONS. */
 const ARCHIVES = ["7z", "rar", "001", "z01"];
 const ext = (name: string) => name.slice(name.lastIndexOf(".") + 1).toLowerCase();
@@ -552,17 +553,69 @@ function Picker({
             </p>
           )}
         </div>
-        <div className="row end pick-foot">
-          <button type="button" ref={cancel} onClick={() => done(null)}>
-            {t.cancel}
+        <div className={isAndroid() && dev.root === null ? "pick-foot pick-foot-glass" : "row end pick-foot"}>
+          {isAndroid() && dev.root === null && (
+            <button
+              type="button"
+              className="pick-action pick-action-primary"
+              onClick={async () => {
+                setError(null);
+                try {
+                  const res = await androidPickFolder();
+                  if (res.cancelled) return;
+                  if (res.path && res.directAccess) {
+                    if (o.directory || o.folderToo) done(res.path);
+                    else void go(res.path);
+                  } else if (res.path) {
+                    void go(null);
+                  } else {
+                    setError(androidText().safNoDirectPath);
+                  }
+                } catch (e) {
+                  setError(errorText(e));
+                }
+              }}
+            >
+              <Icon name="folder" />
+              <span>{androidText().addFolderSaf}</span>
+            </button>
+          )}
+          {isAndroid() && dev.root === null && !o.directory && !multiple && (
+            <button
+              type="button"
+              className="pick-action pick-action-accent"
+              onClick={async () => {
+                setError(null);
+                try {
+                  const res = await androidPickFile(o.extensions);
+                  if (res.cancelled) return;
+                  if (res.path) done(res.path);
+                  else setError(androidText().safNoDirectPath);
+                } catch (e) {
+                  setError(errorText(e));
+                }
+              }}
+            >
+              <Icon name="file" />
+              <span>{androidText().pickFileSaf}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={isAndroid() && dev.root === null ? "pick-action pick-action-cancel" : undefined}
+            ref={cancel}
+            onClick={() => done(null)}
+          >
+            {isAndroid() && dev.root === null && <Icon name="x" />}
+            <span>{t.cancel}</span>
           </button>
           {multiple && (
             <button type="button" className="primary" disabled={chosen.length === 0 || pending} onClick={() => give(chosen)}>
               {t.chooseFiles(chosen.length)}
             </button>
           )}
-          {/* A NAS tab's root lists shares or exports (not a folder), but an FTP server's is its root folder. */}
-          {(o.directory || o.folderToo) && (
+          {/* On Android local picker, "Add folder" replaces the separate "Choose folder" button. */}
+          {(o.directory || o.folderToo) && !(isAndroid() && dev.root === null) && (
             <button
               type="button"
               className="primary"

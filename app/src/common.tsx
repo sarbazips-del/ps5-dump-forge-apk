@@ -224,7 +224,7 @@ export function FormatPicker<F extends Format>(props: {
   );
 }
 
-export const IMAGE_EXTENSIONS = ["exfat", "ffpkg", "ffpfs", "ffpfsc", "pkg"];
+export const IMAGE_EXTENSIONS = ["exfat", "ffpkg", "ffpfs", "ffpfsc", "pkg", "fpkg"];
 
 /** Also a multi-part archive's first part (`.7z.001`, `.zip.001`; `.z01` so core can name the part to choose). */
 export const ARCHIVE_EXTENSIONS = ["zip", "7z", "rar", "001", "z01"];
@@ -241,11 +241,11 @@ export function PathLine({ path: raw, prefix }: { path: string; prefix?: string 
   const dir = name === path ? "" : path.slice(0, trimSep(path).length - name.length);
   return (
     <p className="pathline" title={path}>
-      <span className="dir">
-        {prefix}
-        {dir}
-      </span>
-      <span className="base">{name}</span>
+      {prefix && <span className="path-prefix">{prefix}</span>}
+      <bdi className="path-body" dir="ltr">
+        {dir && <span className="dir">{dir}</span>}
+        <span className="base">{name}</span>
+      </bdi>
     </p>
   );
 }

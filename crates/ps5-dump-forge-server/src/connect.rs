@@ -208,10 +208,15 @@ pub fn device_name() -> String {
         // SAFETY: gethostname writes at most the supplied buffer; termination is found below.
         if unsafe { libc::gethostname(bytes.as_mut_ptr().cast(), bytes.len()) } == 0 {
             let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
-            if let Ok(name) = std::str::from_utf8(&bytes[..end])
-                && !name.trim().is_empty()
-            {
-                return name.chars().take(32).collect();
+            if let Ok(name) = std::str::from_utf8(&bytes[..end]) {
+                #[cfg(target_os = "android")]
+                let usable =
+                    !name.trim().is_empty() && !name.trim().eq_ignore_ascii_case("localhost");
+                #[cfg(not(target_os = "android"))]
+                let usable = !name.trim().is_empty();
+                if usable {
+                    return name.chars().take(32).collect();
+                }
             }
         }
     }
@@ -222,6 +227,8 @@ pub fn device_name() -> String {
         .unwrap_or_else(|| {
             if cfg!(target_env = "ps5") {
                 "PS5"
+            } else if cfg!(target_os = "android") {
+                "Android"
             } else {
                 "PC"
             }
