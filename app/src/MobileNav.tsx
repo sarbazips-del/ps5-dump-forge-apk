@@ -231,7 +231,8 @@ export function MobileNav<T extends string>(props: {
       if (!isOpen) {
         if (hasOpenModal() || isInteractiveTarget(e.target)) return;
         const fromEdge = isRtl ? window.innerWidth - touch.clientX : touch.clientX;
-        if (fromEdge > EDGE_ZONE_PX) return;
+        // Leave the outer 28px for OS system-back edge gestures on Android/iOS.
+        if (fromEdge < 28 || fromEdge > Math.max(EDGE_ZONE_PX, 72)) return;
         mode = "open";
       } else {
         // Allow closing swipe starting anywhere on the drawer layer/scrim.
