@@ -190,7 +190,6 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Recompute SHA256SUMS over every platform's files
-        env:
         run: |
           cd dist
           rm -f SHA256SUMS
