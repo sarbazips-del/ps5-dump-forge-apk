@@ -1304,7 +1304,8 @@ html[data-theme="light"] .pick-foot-glass {
   color: #4ade80;
 }
 .pick-action-cancel {
-  flex: 0.78 1 0;
+  flex: 1 0 100%;
+  width: 100%;
   min-width: 82px;
   background: rgba(255, 255, 255, 0.05);
   border-color: rgba(255, 255, 255, 0.12);
