@@ -125,6 +125,10 @@ pub(crate) fn open_url(app: &AppHandle, url: &str) -> Result<(), String> {
     call(app, "openUrl", json!({ "url": url })).map(|_| ())
 }
 
+pub(crate) fn reveal_path(app: &AppHandle, path: &str) -> Result<(), String> {
+    call(app, "revealPath", json!({ "path": path })).map(|_| ())
+}
+
 pub(crate) fn diag_read_logs(app: &AppHandle) -> Result<Value, String> {
     call(app, "diagReadLogs", json!({}))
 }

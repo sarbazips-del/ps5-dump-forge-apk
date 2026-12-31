@@ -592,7 +592,7 @@ async fn stale_parts(app: AppHandle, dirs: Vec<PathBuf>) -> Result<Vec<PathBuf>,
 /// The webview names a job, not a path, so only what this session published can be revealed.
 #[tauri::command]
 async fn reveal(app: AppHandle, id: JobId) -> Result<(), String> {
-    blocking(app, move |_, state| {
+    blocking(app.clone(), move |_, state| {
         let path = lock(&state.outputs)
             .get(&id)
             .cloned()
@@ -602,10 +602,7 @@ async fn reveal(app: AppHandle, id: JobId) -> Result<(), String> {
         }
         #[cfg(target_os = "android")]
         {
-            Err(format!(
-                "Output saved at {}. Open it from Storage or your Android file manager.",
-                path.display()
-            ))
+            android::reveal_path(&app, &path.display().to_string())
         }
         #[cfg(not(target_os = "android"))]
         reveal_path(&path).map_err(|e| format!("could not show {}: {e}", path.display()))
