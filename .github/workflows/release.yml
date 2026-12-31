@@ -27,39 +27,6 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  macos:
-    # Per arch (arm64, x86-64; one run builds both): a .dmg of PS5 Dump Forge.app (no CLI inside)
-    # and the bare CLI, ad-hoc signed. The x86-64 CLI's smoke run goes through Rosetta.
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Check the versions agree (and match the tag)
-        run: scripts/check-versions.sh
-      - name: The pinned Rust (rust-toolchain.toml; it adds aarch64-apple-darwin and x86_64-apple-darwin)
-        run: |
-          rustup toolchain install --no-self-update
-          rustc -Vv
-      - uses: actions/setup-node@v7
-        with:
-          node-version: lts/*
-      # Without Rosetta the script skips the x86-64 CLI's run (with a note); make sure it is there.
-      - name: Rosetta (the x86-64 CLI's smoke run)
-        run: arch -x86_64 /usr/bin/true 2>/dev/null || softwareupdate --install-rosetta --agree-to-license
-      # The web UI, then PS5 Dump Forge.app (tauri build) and the CLI for each arch; writes and checks
-      # (mounted read-only) the two .dmg and the two bare CLIs, and a SHA256SUMS, into dist/.
-      - run: scripts/release-macos.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-macos
-          path: |
-            dist/*.dmg
-            dist/ps5-dump-forge-cli-*-macos-*
-          if-no-files-found: error
-          retention-days: 3
-
   windows:
     # The app (PS5 Dump Forge.exe, renamed) and the CLI as two bare .exe per arch (MSVC, built
     # natively on each runner), unsigned; the app uses the installed (Evergreen) WebView2 Runtime.
@@ -99,84 +66,6 @@ jobs:
         with:
           name: release-windows-${{ matrix.arch }}
           path: dist/*.exe
-          if-no-files-found: error
-          retention-days: 3
-
-  linux:
-    # The AppImage itself, unsigned, one per arch, built natively on each runner (the CLI is
-    # linux-musl's). ubuntu-22.04, not -latest: the app needs the build host's glibc (2.35) or newer.
-    name: linux (${{ matrix.arch }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            arch: x86-64
-          - os: ubuntu-22.04-arm
-            arch: arm64
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Check the versions agree (and match the tag)
-        run: scripts/check-versions.sh
-      # Tauri v2's Linux build deps; xvfb for the script's GUI launch check.
-      - name: WebKitGTK and the AppImage tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
-            librsvg2-dev libayatana-appindicator3-dev patchelf file xvfb
-      - name: The pinned Rust (rust-toolchain.toml; the host, x86_64 or aarch64 unknown-linux-gnu, is the release target)
-        run: |
-          rustup toolchain install --no-self-update
-          rustc -Vv
-      - uses: actions/setup-node@v7
-        with:
-          node-version: lts/*
-      # Builds the AppImage (tauri build), checks it (extracted: AppRun and the app binary; a 10 s
-      # GUI launch under Xvfb) and copies it into dist/.
-      - run: scripts/release-linux.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-linux-${{ matrix.arch }}
-          path: dist/*.AppImage
-          if-no-files-found: error
-          retention-days: 3
-
-  linux-musl:
-    # The CLI alone, static (x86-64 and arm64 musl; PR #57: a NAS, Alpine, an old glibc), the web UI
-    # embedded for `serve`. Built in the pinned Rust's Alpine image (scripts/release-linux-musl.sh),
-    # natively on each runner (the image is multi-arch).
-    name: linux-musl (${{ matrix.arch }} CLI)
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            arch: x86-64
-          - os: ubuntu-22.04-arm
-            arch: arm64
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Check the versions agree (and match the tag)
-        run: scripts/check-versions.sh
-      - uses: actions/setup-node@v7
-        with:
-          node-version: lts/*
-      # The web UI, then the static CLI in rust:1.100.0-alpine (by digest); checks that it has no
-      # NEEDED libraries, starts and embeds the web UI, and writes the stripped
-      # dist/ps5-dump-forge-cli-<v>-linux-<arch>.
-      - run: scripts/release-linux-musl.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-linux-musl-${{ matrix.arch }}
-          path: dist/ps5-dump-forge-cli-*-linux-*
           if-no-files-found: error
           retention-days: 3
 
@@ -261,15 +150,13 @@ jobs:
 
   publish:
     # One array entry per platform job (the windows and linux matrix legs all upload release-* artifacts).
-    needs: [macos, windows, linux, linux-musl, ps5, android]
+    needs: [windows, ps5, android]
     # Publish when all core platforms succeed even if macos runner is cancelled/queued out.
     if: >-
       always() &&
       ((github.event_name == 'push' && github.ref_type == 'tag') ||
        (github.event_name == 'workflow_dispatch' && inputs.publish_release)) &&
       needs.windows.result == 'success' &&
-      needs.linux.result == 'success' &&
-      needs.linux-musl.result == 'success' &&
       needs.ps5.result == 'success' &&
       needs.android.result == 'success'
     runs-on: ubuntu-latest
@@ -303,24 +190,14 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Recompute SHA256SUMS over every platform's files
-        env:
-          MACOS_RESULT: ${{ needs.macos.result }}
         run: |
           cd dist
           rm -f SHA256SUMS
           # Require all 10 core standalone binaries; include the 4 macOS binaries when macos succeeded.
           ver="${{ steps.meta.outputs.cargo_ver }}"
           {
-            for a in arm64 x86-64; do
-              if [[ "$MACOS_RESULT" == "success" ]]; then
-                echo "ps5-dump-forge-$ver-macos-$a.dmg"
-                echo "ps5-dump-forge-cli-$ver-macos-$a"
-              fi
-              echo "ps5-dump-forge-$ver-windows-$a.exe"
-              echo "ps5-dump-forge-cli-$ver-windows-$a.exe"
-              echo "ps5-dump-forge-$ver-linux-$a.AppImage"
-              echo "ps5-dump-forge-cli-$ver-linux-$a"
-            done
+            echo "ps5-dump-forge-$ver-windows-x86-64.exe"
+            echo "ps5-dump-forge-cli-$ver-windows-x86-64.exe"
             echo "ps5-dump-forge-$ver-ps5.elf"
             echo "ps5-dump-forge-$ver-android-arm64.apk"
           } | LC_ALL=C sort > ../expected.txt
@@ -341,14 +218,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
           REL_TAG: ${{ steps.meta.outputs.tag }}
           BIN_VER: ${{ steps.meta.outputs.cargo_ver }}
-          MACOS_RESULT: ${{ needs.macos.result }}
         run: |
           {
-            echo "Every download is a single standalone file (no .zip archive): app, CLI, PS5 payload (.elf), or Android ARM64 (.apk)."
-            if [[ "$MACOS_RESULT" != "success" ]]; then
-              echo
-              echo "> Note: macOS build was unavailable in this run (\`$MACOS_RESULT\`), so macOS binaries are omitted."
-            fi
+            echo "## Changelog & Built Files (English)"
+            echo
+            echo "- Aligned with upstream \`quer3q/ps5-dump-forge\` (\`$REL_TAG\`)."
+            echo "- Built standalone binaries (no .zip archive): Windows x86-64 (.exe + CLI), PS5 payload (.elf), and Android ARM64 (.apk)."
+            echo
+            echo "### Artifacts & SHA-256 Checksums"
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+            echo
+            echo "## تغییرات و فایل‌های ساخته‌شده (فارسی)"
+            echo
+            echo "- همگام‌سازی‌شده با نسخهٔ اصلی \`quer3q/ps5-dump-forge\` (\`$REL_TAG\`)."
+            echo "- فایل‌های تکی ساخته‌شده (بدون فایل فشردهٔ zip): ویندوز x86-64 (برنامه و CLI)، پی‌لود PS5 (.elf) و اندروید ARM64 (.apk)."
+            echo
+            echo "---"
+            echo
+            echo "Every download is a single standalone file (no .zip archive): app, CLI, PS5 payload (.elf), or Android ARM64 (.apk)." 
             echo
             echo "macOS 11 or later: open the macos-arm64 (Apple Silicon) or macos-x86-64 (Intel) .dmg and drag PS5 Dump Forge to Applications. It is ad-hoc signed only (not notarized): on the first launch macOS refuses it; open System Settings > Privacy & Security and choose \"Open Anyway\". The CLI: chmod +x it first (the same Open Anyway step applies)."
             echo
