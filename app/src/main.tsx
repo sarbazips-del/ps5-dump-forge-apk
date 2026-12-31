@@ -9,12 +9,16 @@ import "./styles.css";
 installFrontendDiagnostics();
 
 // The UI's language loads first (its own chunk); every screen reads it synchronously.
-void initLang().then(() =>
+const renderApp = () =>
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <ForgeErrorBoundary>
         <App />
       </ForgeErrorBoundary>
     </StrictMode>,
-  ),
-);
+  );
+
+void initLang().then(renderApp, (err) => {
+  console.error("initLang failed:", err);
+  renderApp();
+});
