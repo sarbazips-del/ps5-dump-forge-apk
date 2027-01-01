@@ -30,17 +30,17 @@ ps5-dump-forge-updater.workspace = true
 # The self copy (src/self_copy.rs): only the PS5 payload unpacks it, only tests on a host.
 [target.'cfg(target_env = "ps5")'.dependencies]
 sha2 = "0.11"
-zstd = { version = "0.13.3", default-features = false }
+zstd = { version = "0.14.6", default-features = false }
 
 [dev-dependencies]
 ps5upload-fpkg.workspace = true
 sha2 = "0.11"
-zstd = { version = "0.13.3", default-features = false }
+zstd = { version = "0.14.6", default-features = false }
 
 [build-dependencies]
 flate2 = "1"
 sha2 = "0.11"
-zstd = { version = "0.13.3", default-features = false }
+zstd = { version = "0.14.6", default-features = false }
 
 [lints.rust]
 # `ps5/x86_64-ps5-freebsd.json` sets `env: ps5` (ps5/README.md).

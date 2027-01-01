@@ -13,9 +13,9 @@ sha2 = "0.11"
 # C liblz4 (block API only): the fast compressor and the HC levels.
 lz4-sys = "1.11"
 # The embedded runtimes are stored zstd-compressed (build.rs) and decoded on first use.
-zstd = { version = "0.13.3", default-features = false }
+zstd = { version = "0.14.6", default-features = false }
 # Pack profiles (TOML, `rules::parse_profile`): `toml::Table` needs the `serde` feature; we derive nothing.
 toml = { version = "1.1", default-features = false, features = ["parse", "serde"] }
 
 [build-dependencies]
-zstd = { version = "0.13.3", default-features = false }
+zstd = { version = "0.14.6", default-features = false }
