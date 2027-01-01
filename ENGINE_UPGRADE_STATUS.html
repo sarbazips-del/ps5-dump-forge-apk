@@ -88,7 +88,7 @@
     <div class="meta-strip">
       <span class="meta-chip">مخزن فورک: <code>sarbazips-del/ps5-dump-forge-apk</code></span>
       <span class="meta-chip">مرجع بالادستی: <code>quer3q/ps5-dump-forge</code></span>
-      <span class="meta-chip">نسخهٔ فعلی: <code>0.7.3</code></span>
+      <span class="meta-chip">نسخهٔ فعلی: <code>0.7.4</code></span>
       <span class="meta-chip">شاخهٔ کاری: <code>arena/abd50104-ps5-dump-forge-apk</code></span>
       <span class="meta-chip">ارتقاهای تأییدشده: <code>zstd 0.14.6</code> / <code>zstd-safe 8.5.0</code> · <code>zstd-sys 2.2.1+c1.6.0</code> · <code>blake3 1.8.9</code> · <code>lz4_flex 0.14.2</code> · <code>flate2 1.2.0</code> · <code>rustls 0.23.49</code> · <code>ureq 3.6.1</code> · <code>serde 1.0.230</code> · <code>sha2 0.11.3</code> · <code>toml 1.2.3</code></span>
     </div>
@@ -110,9 +110,9 @@
 <section id="summary">
   <h2><span class="num">1</span> خلاصهٔ وضعیت فعلی</h2>
   <div class="kpis">
-    <div class="kpi"><div class="label">نسخهٔ هماهنگ پروژه</div><div class="value">0.7.3</div><div class="hint">Cargo · Tauri · package.json · ریلیز <code>v0.7.3</code></div></div>
+    <div class="kpi"><div class="label">نسخهٔ هماهنگ پروژه</div><div class="value">0.7.4</div><div class="hint">Cargo · Tauri · package.json · ریلیز <code>v0.7.3</code> (بعدی: <code>v0.7.4</code>)</div></div>
     <div class="kpi"><div class="label">موتور Vendored PS5Upload</div><div class="value">13.1.18</div><div class="hint">بالادستی جدیدترین: <code>v14.0.23</code> <span class="pill p-up">نیاز به مهاجرت</span></div></div>
-    <div class="kpi"><div class="label">پچ‌های اختصاصی Forge</div><div class="value">38</div><div class="hint">۳۷ پچ PS5Upload + ۱ پچ lzma-rust2</div></div>
+    <div class="kpi"><div class="label">پچ‌های اختصاصی Forge</div><div class="value">39</div><div class="hint">۳۶ پچ PS5Upload (تا <code>0040</code>) + پچ <code>0021</code> lzma-rust2</div></div>
     <div class="kpi"><div class="label">تست‌های واحد موجود</div><div class="value">664</div><div class="hint">در crates و کدهای vendored</div></div>
     <div class="kpi"><div class="label">Runtime امپر PS5</div><div class="value">v0.5.4</div><div class="hint"><span class="pill p-ok">آخرین نسخهٔ پایدار</span></div></div>
     <div class="kpi"><div class="label">وضعیت ریلیز</div><div class="value">موفق ✅</div><div class="hint">۳ هدف + SHA256SUMS + چینج‌لاگ دوزبانه</div></div>
@@ -129,8 +129,8 @@
       <ul>
         <li>بالادستی رسمی: <code>quer3q/ps5-dump-forge</code> — آخرین ریلیز <code>v0.7.3</code> (۲۰۲۶-۱۲-۲۷).</li>
         <li>فورک فعال واقعی: <code>sarbazips-del/ps5-dump-forge-apk</code> (آدرس ذکرشدهٔ <code>sarbazips-del/ps5-dump-forge</code> در GitHub موجود نیست / 404).</li>
-        <li>همگام‌سازی محتوایی: فورک روی upstream <code>v0.7.3</code> (شامل کامیت‌های <code>431ebd6</code>، <code>0b80d35</code>، <code>b95ad31</code>) قرار دارد و تغییرات اختصاصی فورک (اندروید، MobileNav، رابط، <code>revealPath</code>، پچ‌های ۰۰۳۸ به بعد) حفظ شده‌اند. بالادستی جدیدترین نسخه <code>v0.7.4</code> (<code>519b13a</code>) است که در مرحلهٔ بعد همگام می‌شود.</li>
-        <li>گردش‌کار <code>upstream-sync.yml</code> هر ۶ ساعت ریلیز بالادستی را بررسی و در صورت تازگی، merge + ریلیز را اجرا می‌کند.</li>
+        <li>همگام‌سازی محتوایی: فورک روی upstream <code>v0.7.3</code> (شامل کامیت‌های <code>431ebd6</code>، <code>0b80d35</code>، <code>b95ad31</code>) قرار دارد و تغییرات اختصاصی فورک (اندروید، MobileNav، رابط، <code>revealPath</code>، پچ‌های ۰۰۳۸ به بعد) حفظ شده‌اند. بالادستی <code>v0.7.4</code> (<code>519b13a</code>) ادغام شده است (PR #41، <code>5d7328d</code>) و پایهٔ نقطهٔ ورود روی <code>519b13a</code> ثبت شده است.</li>
+        <li>گردش‌کار <code>upstream-sync.yml</code> (بازنویسی‌شده) هر ۶ ساعت یا با دکمهٔ <em>Run workflow</em>، upstream را بر اساس SHA و پایهٔ نقطهٔ ورود بررسی می‌کند، سپس merge + ساخت و راستی‌آزمایی APK + push + فراخوانی ریلیز در همان کامیت را انجام می‌دهد (بخش ۲ب).</li>
       </ul>
     </div>
     <div class="card">
@@ -143,6 +143,31 @@
       </ul>
     </div>
   </div>
+</section>
+
+<section id="forkrules">
+  <h2><span class="num">۲ب</span> قاعدهٔ تغییرناپذیر فورک و خط لولهٔ همگام‌سازی خودکار <span class="pill p-ok">FORK_RULES.md</span></h2>
+  <div class="callout green"><strong>دو شرط همیشه هم‌زمان (تغییرناپذیر — هیچ دستور بعدی آن را نقض نمی‌کند):</strong> (۱) فورک همیشه قابل همگام‌سازی/به‌روز با <code>quer3q/ps5-dump-forge</code> باقی می‌ماند؛ (۲) نسخهٔ اندروید <code>arm64-v8a</code> همیشه قابل ساخت است. اگر همگام‌سازی این دو را در تضاد بیند، برخورد طوری حل می‌شود که هر دو درست بمانند؛ در غیر این صورت هیچ push انجام نمی‌شود.</div>
+  <div class="grid2">
+    <div class="card">
+      <h4>یک دکمه: <code>Upstream Sync &amp; Auto Release</code></h4>
+      <ul>
+        <li>فعال‌سازی: Actions → <em>Upstream Sync &amp; Auto Release</em> → <em>Run workflow</em> یا زمان‌بندی هر ۶ ساعت. ورودی‌ها: <code>target_ref</code>، <code>dry_run</code>، <code>force_release</code>.</li>
+        <li><code>scripts/sync-upstream.sh</code> در یک pass: دریافت <code>upstream/main</code> و شاخهٔ هدف؛ merge در worktree موقت؛ آشتی نقطهٔ ورود اندروید (سه‌راهی <code>main.rs</code> بالادستی داخل <code>lib.rs</code> فورک، با پایهٔ ثبت‌شده در <code>app/src-tauri/src/lib.rs.upstream-base</code> و نگه‌داشتن <code>main.rs</code> به‌صورت shim)؛ هم‌ترازی نسخه‌ها؛ هم‌ترازی <code>@tauri-apps/*</code> با minor کرِیت <code>tauri</code>؛ تعمیر و بررسی سطح IPC؛ <code>cargo fmt</code>؛ ساخت فرانت‌اند؛ <strong>ساخت و راستی‌آزمایی APK اندروید ARM64</strong> پیش از هر push؛ سپس push معمولی که اگر شاخه جابه‌جا شده باشد خودداری می‌کند.</li>
+        <li>پس از push، <code>release.yml</code> در همان کامیت تأییدشده (<code>source_ref</code>) فراخوانی می‌شود؛ اگر تگ <code>v&lt;version&gt;</code> موجود باشد، تگ یکتای <code>v&lt;version&gt;-sync-&lt;sha12&gt;</code> به‌عنوان prerelease ساخته می‌شود.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>ابزارها و نگهبان‌ها</h4>
+      <ul>
+        <li><code>scripts/check-entrypoint.py</code>: دستورهای اعلام‌شده، <code>generate_handler!</code>، <code>COMMANDS</code> در <code>build.rs</code> و <code>capabilities/default.json</code> باید یکی باشند؛ ۱۱ دستور اندروید (<code>android_*</code>/<code>diag_*</code>) باید موجود باشند؛ <code>--repair</code> پس از merge واگرایی را درست می‌کند.</li>
+        <li><code>scripts/align-version.py</code>: منبع نسخه <code>Cargo.toml</code> است؛ <code>tauri.conf.json</code>، <code>package.json</code>، <code>package-lock.json</code> و بلوک‌های <code>ps5-dump-forge-*</code> در هر دو <code>Cargo.lock</code> هم‌تراز می‌شوند — فقط کرِیت‌های workspace، هرگز کرِیت‌های دیگر (تا خطای <code>ureq-proto 0.7.4</code> تکرار نشود).</li>
+        <li><code>scripts/align-tauri-npm.py</code>: <code>@tauri-apps/api</code> و <code>@tauri-apps/cli</code> هرگز از minor کرِیت Rust <code>tauri</code> جلو نمی‌زنند (ساخت اندروید وگرنه سخت شکست می‌خورد — اجرای <code>53137838317</code>).</li>
+        <li>سیاست برخورد: فایل‌های متعلق به فورک (ورک‌فلوهای اندروید/ریلیز، <code>release-android.sh</code>، <code>lib.rs</code>، <code>android.rs</code>، <code>android-overlay/**</code>، <code>build.rs</code>، گزارش‌ها) نسخهٔ فورک را نگه می‌دارند؛ برخورد اسناد با union-merge (هر دو طرف) حل می‌شود؛ هر چیز دیگری با فهرست فایل‌ها همگام‌سازی را رد می‌کند و <code>main</code> دست‌نخورده می‌ماند.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout"><strong>حلقهٔ بسته (این تغییر):</strong> خطای قفل <code>ureq-proto</code> در اجرای Android <code>53177970278</code> (نسخهٔ ۰٫۷٫۴ که در crates.io وجود ندارد، با checksum نسخهٔ ۰٫۷٫۳) با PR #42 روی <code>main</code> (<code>cf9e33b</code>) رفع شد و اجرای Android <code>53179793262</code> سبز شد. ابزارهای بالا همان اشتباه را در همگام‌سازی‌های بعدی ناممکن می‌کنند.</div>
 </section>
 
 <section id="inventory">
@@ -160,7 +185,7 @@
       <th>منبع رسمی</th><th>وضعیت</th><th>نتیجهٔ ممیزی و ملاحظات</th>
     </tr></thead>
     <tbody>
-      <tr data-s="up"><td class="engine">ps5upload-fpkg / -pkg</td><td><code>13.1.18</code> + ۳۷ پچ</td><td><code>v14.0.23</code> (GitHub)</td><td><a href="https://github.com/phantomptr/ps5upload">phantomptr/ps5upload</a></td><td><span class="pill p-up">ارتقای بالقوه</span></td><td>بزرگ‌ترین شکاف نسخه؛ نیازمند استخراج diff <code>v13.1.18→v14.0.23</code> و انتقال پچ‌های ۰۰۰۱–۰۰۳۸. برخی پچ‌ها (۰۰۳۷/۰۰۰۳۸) قبلاً از کامیت‌های بالادستی جدیدتر گرفته شده‌اند.</td></tr>
+      <tr data-s="up"><td class="engine">ps5upload-fpkg / -pkg</td><td><code>13.1.18</code> + ۳۸ پچ</td><td><code>v14.0.23</code> (GitHub)</td><td><a href="https://github.com/phantomptr/ps5upload">phantomptr/ps5upload</a></td><td><span class="pill p-up">ارتقای بالقوه</span></td><td>بزرگ‌ترین شکاف نسخه؛ نیازمند استخراج diff <code>v13.1.18→v14.0.23</code> و انتقال پچ‌های ۰۰۰۱–۰۰۴۰. برخی پچ‌ها (۰۰۳۷/۰۰۰۳۸) قبلاً از کامیت‌های بالادستی جدیدتر گرفته شده‌اند.</td></tr>
       <tr data-s="ok"><td class="engine">ampr-emu-ng / libSceAmpr.sprx</td><td><code>v0.5.4</code> (SHA-256 پین‌شده)</td><td><code>v0.5.4</code> (GitHub)</td><td><a href="https://github.com/quer3q/ampr-emu-ng">quer3q/ampr-emu-ng</a></td><td><span class="pill p-ok">به‌روز</span></td><td>فایل <code>.sprx</code> تعبیه‌شده و فشرده با zstd در <code>crates/ps5-dump-forge-lz4</code>؛ هر تغییری نیازمند تست واقعی PS5 است.</td></tr>
       <tr data-s="ok"><td class="engine">flate2 / miniz_oxide</td><td><code>1.2.0</code> / <code>0.9.1</code> <span class="pill p-ok">ارتقا یافته</span></td><td><code>v1.2.0</code> (GitHub)</td><td><a href="https://github.com/rust-lang/flate2-rs">rust-lang/flate2-rs</a></td><td><span class="pill p-ok">تأییدشده ✅</span></td><td>ارتقا با حفظ backend پیش‌فرض <code>miniz_oxide</code> انجام شد؛ پچ <code>0001</code> همواره مانع فعال‌سازی <code>zlib-rs</code> / <code>libdeflater</code> (ناسازگار با SDK PS5) است.</td></tr>
       <tr data-s="ok"><td class="engine">zstd / zstd-safe / zstd-sys</td><td><code>0.14.6</code> / <code>8.5.0</code> / <code>2.2.1+zstd.1.6.0</code> <span class="pill p-ok">ارتقا یافته</span></td><td>C <code>v1.6.0</code> · Rust <code>0.14.6</code></td><td><a href="https://github.com/facebook/zstd">facebook/zstd</a> · <a href="https://github.com/gyscos/zstd-rs">gyscos/zstd-rs</a></td><td><span class="pill p-ok">تأییدشده ✅</span></td><td>ارتقای کامل wrapper به <code>zstd 0.14.6</code> انجام شد و هیچ تغییر سورسی لازم نبود؛ رفع <code>CVE-2026-124851</code> + رفع memory-safety و stack probing در C 1.6.0. ساخت payload PS5 در CI <code>53111670997</code> سبز است.</td></tr>
@@ -212,9 +237,9 @@
 <section id="risk">
   <h2><span class="num">6</span> محدودیت‌های محیطی و موارد ارتقانشده <span class="pill p-info">شفاف‌سازی الزامی</span></h2>
   <div class="callout green"><strong>ارتقاهای امن اعمال‌شده:</strong> در سه مرحله و با runner موقت GitHub Actions مجهز به Rust کامل و crates.io، نوزده وابستگی ارتقا یافتند: دستهٔ ۱ — <code>zstd-sys 2.2.1+zstd.1.6.0</code>، <code>blake3 1.8.9</code>، <code>flate2 1.2.0</code> (اجرای <code>53107775014</code>)؛ دستهٔ ۲ — <code>zstd 0.14.6</code> / <code>zstd-safe 8.5.0</code> (اجرای <code>53109815337</code>) و <code>lz4_flex 0.14.2</code> (اجرای <code>53111676851</code>)؛ دستهٔ ۳ — ۱۳ مورد semver شامل <code>rustls 0.23.49</code>، <code>ureq 3.6.1</code>، <code>serde 1.0.230</code>، <code>serde_json 1.0.158</code>، <code>sha2 0.11.3</code>، <code>aes 0.9.4</code>، <code>toml 1.2.3</code>، <code>thiserror 2.0.30</code>، <code>anyhow 1.0.106</code>، <code>libc 0.2.192</code>، <code>cc 1.16.0</code>، <code>getrandom 0.4.4</code>، <code>unicode-normalization 0.1.26</code> (اجرای <code>53137838625</code>). هر سه مرحله با <code>cargo fmt</code>، <code>cargo clippy -D warnings</code> و ۶۶۴ تست Release تأیید شدند و CI اصلی <code>53145561800</code> شامل ساخت کامل ELF PS5 (<code>scripts/release-ps5.sh</code>)، fsck.exFAT/UFS، fuzz و تست‌های ویندوز/لینوکس سبز است (دو جاب مک‌اواس به‌دلیل کمبود runner در صف‌اند و <code>retry.yml</code> خودکار تکرارشان می‌کند). گردش‌کار موقت پس از هر مرحله حذف شد.</div>
-  <div class="callout red"><strong>محدودیت باقی‌مانده:</strong> محیط این sandbox فاقد <code>rustc</code>/<code>cargo</code> و دسترسی به <code>crates.io</code> است؛ بنابراین rebase ۳۷ پچ برای <code>ps5upload v14.0.23</code> (۲۵ برخورد فایلی) و تست واقعی PS5/فرمت با dump بازی در اینجا ممکن نیستند و در <code>ENGINE_UPGRADE_REPORT.md</code> به‌صورت صریح ثبت شده‌اند.</div>
+  <div class="callout red"><strong>محدودیت باقی‌مانده:</strong> محیط این sandbox فاقد <code>rustc</code>/<code>cargo</code> و دسترسی به <code>crates.io</code> است؛ بنابراین rebase ۳۸ پچ برای <code>ps5upload v14.0.23</code> (۲۵ برخورد فایلی) و تست واقعی PS5/فرمت با dump بازی در اینجا ممکن نیستند و در <code>ENGINE_UPGRADE_REPORT.md</code> به‌صورت صریح ثبت شده‌اند.</div>
   <ul>
-    <li><strong>ارتقای <code>ps5upload</code> به <code>v14.0.23</code>:</strong> هنوز اعمال نشده — نیاز به بررسی diff و انتقال ۳۷ پچ، سپس CI سبز.</li>
+    <li><strong>ارتقای <code>ps5upload</code> به <code>v14.0.23</code>:</strong> هنوز اعمال نشده — نیاز به بررسی diff و انتقال ۳۸ پچ، سپس CI سبز.</li>
     <li><strong><code>zlib-rs</code> / <code>libdeflater</code>:</strong> عمداً اضافه نشده — ناسازگار با SDK PS5 (پچ <code>0001</code>).</li>
     <li><strong><code>ampr-emu-ng</code>:</strong> ارتقا لازم نیست (هم‌اکنون <code>v0.5.4</code>).</li>
     <li><strong>تست واقعی PS5 / <code>libSceAmpr.sprx</code>:</strong> در این محیط ممکن نیست؛ هر قابلیت وابسته به کنسول باید روی PS5 واقعی تأیید شود و صرف موفقیت کامپایل به‌معنای تأیید عملکرد نیست.</li>
