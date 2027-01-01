@@ -68,6 +68,11 @@ fn agent(sony: bool) -> ureq::Agent {
         return PLAIN.get_or_init(|| base().build().into()).clone();
     }
     SONY.get_or_init(|| {
+        // rustls 0.23.48 deprecated `*ring*`'s `default_provider` because *ring* has no post-quantum
+        // key exchange. This crate builds with `rustls` `ring` only (no aws-lc-rs: the PS5 payload's
+        // clang and the Android NDK build every target without cmake/NASM), so take the provider
+        // and widen its signature list for the PSN endpoints' RSA-SHA1 certificates.
+        #[allow(deprecated)]
         let ring = rustls::crypto::ring::default_provider();
         let mut all = ring.signature_verification_algorithms.all.to_vec();
         all.push(&RsaSha1);
