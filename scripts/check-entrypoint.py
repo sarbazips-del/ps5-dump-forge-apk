@@ -174,5 +174,60 @@ def main() -> int:
     return 0
 
 
+def repair() -> int:
+    """Bring build.rs's COMMANDS and capabilities/default.json in line with lib.rs's
+    registrations. Keeps the fork's Android entries: they are registrations too."""
+    lib = LIB.read_text()
+    reg = registered(lib)
+    build = BUILD.read_text()
+    match = re.search(r"const COMMANDS:\s*&\[&str\]\s*=\s*&\[(.*?)\];", build, re.S)
+    if not match:
+        print("::error::app/src-tauri/build.rs has no COMMANDS manifest", file=sys.stderr)
+        return 1
+    listed = re.findall(r'"([A-Za-z_]\w*)"', match.group(1))
+    kept = [name for name in listed if name in reg]
+    added = [name for name in sorted(reg) if name not in listed]
+    if added:
+        print("build.rs COMMANDS += " + ", ".join(added))
+    order = {name: index for index, name in enumerate(listed)}
+    final = sorted(kept, key=lambda name: order.get(name, len(listed) + sorted(reg).index(name)))
+    if added:
+        final = kept + added
+    indent = "    "
+    body = "".join(f'{indent}"{name}",\n' for name in final)
+    new = build[: match.start(1)] + "\n" + body + build[match.end(1) :]
+    if new != build:
+        BUILD.write_text(new)
+
+    capability = json.loads(CAPS.read_text())
+    permissions = capability.get("permissions", [])
+    granted = {
+        permission[len("allow-") :].replace("-", "_")
+        for permission in permissions
+        if permission.startswith("allow-")
+    }
+    core = [p for p in permissions if not p.startswith("allow-")]
+    wanted = sorted(reg)
+    renamed = {name: "allow-" + name.replace("_", "-") for name in wanted}
+    keep = [p for p in permissions if p.startswith("allow-") and p in renamed.values()]
+    order = {p: index for index, p in enumerate(permissions)}
+    keep.sort(key=lambda p: order[p])
+    missing = [renamed[name] for name in wanted if renamed[name] not in keep]
+    if missing:
+        print("capabilities permissions += " + ", ".join(missing))
+    result = core + keep + missing
+    if result != permissions:
+        capability["permissions"] = result
+        CAPS.write_text(json.dumps(capability, indent=2) + "\n")
+    stale = sorted(granted - reg)
+    if stale:
+        print("capabilities permissions removed: " + ", ".join(stale))
+    return 0
+
+
 if __name__ == "__main__":
+    if "--repair" in sys.argv[1:]:
+        status = repair()
+        if status:
+            sys.exit(status)
     sys.exit(main())
