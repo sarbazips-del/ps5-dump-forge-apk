@@ -274,5 +274,5 @@ jobs:
             gh release edit "$REL_TAG" --title "PS5 Dump Forge $REL_TAG" --notes-file notes.md --draft=false
           else
             gh release create "$REL_TAG" dist/* $pre \
-              --target "$GITHUB_SHA" --title "PS5 Dump Forge $REL_TAG" --notes-file notes.md
+              --target "$(git rev-parse HEAD)" --title "PS5 Dump Forge $REL_TAG" --notes-file notes.md
           fi

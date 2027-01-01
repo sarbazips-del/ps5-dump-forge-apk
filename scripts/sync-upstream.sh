@@ -290,11 +290,18 @@ git add -A
 git diff --cached --check || fail "Whitespace errors in the merged tree; nothing is pushed."
 
 if [[ "$merging" == true ]]; then
-  git commit --no-edit --quiet
-else
+  # A --no-commit merge that landed on the same tree (a FORCE rerun, an upstream commit that
+  # changed only ignored files) still needs its merge commit so the upstream SHA is recorded.
+  if ! git diff --cached --quiet || [[ -f "$(git rev-parse --git-path MERGE_HEAD)" ]]; then
+    git commit --no-edit --quiet
+  fi
+  merge_sha=$(git rev-parse HEAD)
+elif ! git diff --cached --quiet; then
   git commit --quiet -m "Reconcile Android entry point with upstream ${upstream_sha:0:12}"
+  merge_sha=$(git rev-parse HEAD)
+else
+  merge_sha=$(git rev-parse HEAD)
 fi
-merge_sha=$(git rev-parse HEAD)
 
 # The fork's own frontend must build (tsc + vite; also what tauri-build embeds).
 [[ -f app/package.json ]] && (cd app && npm ci --no-audit --no-fund >/dev/null && npm run build >/dev/null)
