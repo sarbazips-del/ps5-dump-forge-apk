@@ -57,6 +57,7 @@ fn is_sony(host: &str) -> bool {
 fn agent(sony: bool) -> ureq::Agent {
     static SONY: OnceLock<ureq::Agent> = OnceLock::new();
     static PLAIN: OnceLock<ureq::Agent> = OnceLock::new();
+    crate::ring_provider();
     let base = || {
         ureq::Agent::config_builder()
             .http_status_as_error(false)

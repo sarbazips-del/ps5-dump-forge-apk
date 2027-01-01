@@ -29,6 +29,20 @@ pub fn plain_version(v: &str) -> bool {
             .all(|p| (1..=9).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// `ureq` is built with `rustls-no-provider`: the `rustls` feature turns on aws-lc-rs (cmake,
+/// no PS5 payload build), so *ring* is installed as the process-wide rustls provider, once.
+/// A provider named on a `TlsConfig` (`psn.rs`'s Sony agent) takes precedence over this.
+pub(crate) fn ring_provider() {
+    use std::sync::Once;
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        // rustls 0.23.48 deprecated ring's `default_provider` (no post-quantum key exchange);
+        // there is no aws-lc-rs here to use instead.
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}
+
 /// `NotConnected` when nothing answers.
 fn dial(addr: SocketAddr) -> io::Result<TcpStream> {
     TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).map_err(|_| {
@@ -139,6 +153,7 @@ fn fetch(base: &str, version: &str, spill: Option<&Path>, force_spill: bool) -> 
     };
     let other = io::ErrorKind::Other;
     let url = format!("{base}/v{version}/ps5-dump-forge-{version}-ps5.elf");
+    ring_provider();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(DOWNLOAD_TIME))
         // ureq follows an HTTPS to HTTP redirect otherwise (tests serve plain HTTP).
@@ -459,6 +474,7 @@ pub fn download_asset_to_file_from_with_progress(
 ) -> io::Result<()> {
     let (name, listed, url) = prepare_release_asset(base, version, asset)?;
     let why = format!("couldn't download {name}");
+    ring_provider();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_resolve(Some(APP_CONNECT))
         .timeout_connect(Some(APP_CONNECT))
@@ -596,6 +612,7 @@ fn verify_digest(listed: &str, name: &str, digest: &[u8]) -> io::Result<()> {
 }
 
 fn get(url: &str, max: u64) -> io::Result<Vec<u8>> {
+    ring_provider();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(CLI_TIME))
         .https_only(url.starts_with("https://"))
