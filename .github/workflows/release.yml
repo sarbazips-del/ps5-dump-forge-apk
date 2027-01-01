@@ -206,9 +206,6 @@ jobs:
             echo "ps5-dump-forge-$ver-ps5.elf"
             echo "ps5-dump-forge-$ver-android-arm64.apk"
           } | LC_ALL=C sort > ../expected.txt
-          if [[ "$MACOS_RESULT" != "success" ]]; then
-            echo "::warning::macOS job ended with '$MACOS_RESULT'; publishing all other standalone platform binaries."
-          fi
           printf '%s\n' * | LC_ALL=C sort | diff ../expected.txt - || { echo "::error::dist/ does not hold exactly the expected files"; exit 1; }
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
