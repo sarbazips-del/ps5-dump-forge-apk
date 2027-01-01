@@ -68,14 +68,20 @@ jobs:
         if: inputs.mode == 'probe'
         run: |
           : > /tmp/probe.log
-          for spec in "tauri 2.13.1" "tauri-runtime-wry 2.14.0" "tauri-build 2.8.1" "muda 0.22.3" "tray-icon 0.27.0" "wry 0.58.3"; do
+          for spec in "tauri 2.13.1" "tauri-runtime-wry 2.14.0" "wry 0.58.3" "muda 0.22.3" "tray-icon 0.27.0"; do
             set -- $spec
             echo "=== \$1 -> \$2" >> /tmp/probe.log
-            cargo update -p "\$1" --precise "\$2" --dry-run >> /tmp/probe.log 2>&1 || true
+            cargo update -p "\$1" --precise "\$2" --dry-run 2>&1 | grep -v '^    Updating\|^      Adding' | head -25 >> /tmp/probe.log || true
           done
-          echo "=== plain cargo update --dry-run" >> /tmp/probe.log
-          cargo update --dry-run >> /tmp/probe.log 2>&1 || true
-          cat /tmp/probe.log
+          # Now try the family as a whole, verbosely, and keep only what blocks tauri.
+          echo "=== family update" >> /tmp/probe.log
+          cargo update -p tauri -p tauri-build -p tauri-macros -p tauri-runtime -p tauri-runtime-wry \
+            -p tauri-utils -p tauri-codegen -p tray-icon -p muda -p wry --dry-run 2>&1 \
+            | grep -v '^    Updating\|^      Adding\|^    Removing\|^ Downgrading' | head -40 >> /tmp/probe.log || true
+          echo "=== tauri in family dry-run" >> /tmp/probe.log
+          cargo update -p tauri -p tauri-build -p tauri-macros -p tauri-runtime -p tauri-runtime-wry \
+            -p tauri-utils -p tauri-codegen -p tray-icon -p muda -p wry --dry-run 2>&1 \
+            | grep -E 'tauri|muda|tray|wry|webkit' | head -40 >> /tmp/probe.log || true
 
       - name: Report probe output
         if: always() && inputs.mode == 'probe'
@@ -84,9 +90,8 @@ jobs:
           from pathlib import Path
           f = Path('/tmp/probe.log')
           text = f.read_text(errors='replace') if f.exists() else 'no probe log'
-          lines = text.splitlines()[-120:]
-          tail = '\n'.join(lines)
-          parts = [tail[i:i+2700] for i in range(0, len(tail), 2700)][:6]
+          tail = '\n'.join(text.splitlines()[:90])
+          parts = [tail[i:i+2600] for i in range(0, len(tail), 2600)]
           for idx, ch in enumerate(parts, 1):
               enc = ch.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
               print(f"::notice title=probe-{idx}/{len(parts)}::{enc}")
