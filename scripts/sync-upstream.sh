@@ -11,8 +11,9 @@
 #      `main.rs` shell plus the Android/desktop split, so upstream's changes to `main.rs`
 #      (base = `main.rs` at the SHA in `app/src-tauri/src/lib.rs.upstream-base`) are three-way
 #      merged into `lib.rs`, while `main.rs` stays the shim that calls `run()`;
-#   4. aligns the version everywhere (`scripts/align-version.py`), formats if cargo is present,
-#      and checks the versions and the IPC surface (`scripts/check-entrypoint.py`);
+#   4. aligns the version everywhere (`scripts/align-version.py`), keeps `@tauri-apps/*` on the
+#      Rust tauri minor (`scripts/align-tauri-npm.py`), formats if cargo is present, and checks
+#      the versions and the IPC surface (`scripts/check-entrypoint.py`);
 #   5. builds the frontend, and with VALIDATE_ANDROID=true builds and verifies the ARM64 APK
 #      (`scripts/release-android.sh`) before anything is pushed — a sync that would break the
 #      APK is refused, leaving the remote branch unchanged;
@@ -241,6 +242,10 @@ printf '%s\n' "$upstream_sha" > "$BASE_FILE"
 
 # Versions: Cargo.toml is the source; every other place a build reads follows it.
 python3 scripts/align-version.py
+
+# The npm Tauri packages must stay on the Rust tauri minor (the Android build hard-fails when
+# the CLI is ahead of the crate).
+python3 scripts/align-tauri-npm.py
 
 # Format when cargo is installed (CI has the pinned toolchain); keeps the merge fmt-clean.
 if command -v cargo >/dev/null 2>&1; then
