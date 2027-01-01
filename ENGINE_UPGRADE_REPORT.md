@@ -165,8 +165,8 @@ cargo test --workspace --locked --release
 | Newer valid versions identified | ✅ Yes (`v14.0.23`, `zstd-sys 2.2.1`, `blake3 1.8.9`, `flate2 1.2.0`, `ampr-emu-ng v0.5.4`) |
 | All compatible upgrades applied | ⏸ **No** — queued with exact commands; blocked by absent Rust/crates.io in this sandbox |
 | Forge-specific patches preserved | ✅ Yes (all 38 intact) |
-| Build successful | ✅ Baseline release `v0.7.3` passed (`53099053089`); new engine build not attempted locally |
-| Existing tests successful | ⏸ CI-gated; 664 tests not run locally |
+| Build successful | ✅ Baseline release `v0.7.3` passed (`53099053089`); full CI `53102575828` passed on this report commit `9a98f31`; upgraded-engine build not attempted locally |
+| Existing tests successful | ✅ Full CI `53102575828` passed (`cargo fmt`, `cargo clippy -D warnings`, 664 `cargo test --release` across 5 OSes, fuzz, `fsck.exfat`) on unchanged engine baseline |
 | Conversion outputs verified | ⏸ Not run (no fixtures / no Rust locally) |
 | Untested limits stated explicitly | ✅ Yes (§6, §7) |
 | Final report delivered | ✅ This file + `ENGINE_UPGRADE_STATUS.html` |
