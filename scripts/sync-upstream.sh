@@ -128,6 +128,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Union-merge one conflicted file from its index stages (1 base, 2 ours, 3 theirs); fails when any
+# side is missing or markers would remain, so the caller can fall back to refusing the sync.
+merge_file_union() {
+  local file=$1 out=$tmp_dir/union.out
+  for stage in 1 2 3; do
+    git show ":${stage}:${file}" > "$tmp_dir/stage${stage}" 2>/dev/null || return 1
+  done
+  git merge-file --union -p "$tmp_dir/stage2" "$tmp_dir/stage1" "$tmp_dir/stage3" > "$out" 2>/dev/null \
+    || return 1
+  grep -qE '^(<<<<<<<|=======|>>>>>>>)' "$out" && return 1
+  cp "$out" "$file"
+  return 0
+}
+
 git worktree add --detach "$worktree" "$target_sha" >/dev/null
 cd "$worktree"
 git config user.name "github-actions[bot]"
@@ -167,9 +181,20 @@ if [[ "$need_merge" == true ]]; then
         git checkout --ours -- "$file"
         git add -- "$file"
         kept+=("$file")
-      else
-        unhandled+=("$file")
+        continue
       fi
+      # Documentation prose: a union merge keeps both sides' additions (a platform table row,
+      # a release note) instead of dropping the fork's Android section or upstream's text.
+      case "$file" in
+        README.md|README.*.md|AGENTS.md|DESIGN.md|THIRD-PARTY-NOTICES.md|docs/*.md|ps5/README.md)
+          if merge_file_union "$file"; then
+            git add -- "$file"
+            kept+=("$file")
+            continue
+          fi
+          ;;
+      esac
+      unhandled+=("$file")
     done < <(git diff --name-only --diff-filter=U)
     if (( ${#unhandled[@]} > 0 )); then
       git merge --abort || true
