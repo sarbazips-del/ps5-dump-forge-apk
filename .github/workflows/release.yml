@@ -1,10 +1,13 @@
 name: Release
 
-# A `v*` tag push (or manual `workflow_dispatch` with publish_release=true) builds the macOS,
-# Windows, Linux, PS5, and Android releases and publishes a GitHub Release of single standalone
-# files — NO zip archives: per desktop platform and arch (macOS, Windows, Linux; arm64 and x86-64)
-# the app (.dmg, .exe, .AppImage) and bare CLI, the PS5 payload (.elf), Android ARM64 (.apk),
-# SHA256SUMS, and payloads.json.
+# A `v*` tag push (or manual `workflow_dispatch` with publish_release=true) builds only the
+
+# three standalone release targets: Windows x86-64 (.exe + CLI), PS5 payload (.elf), and
+
+# Android ARM64 (.apk), plus SHA256SUMS and payloads.json. Publishes them to GitHub Releases
+
+# with a bilingual English & Persian changelog of built files.
+
 on:
   push:
     tags: ["v*"]
@@ -38,8 +41,6 @@ jobs:
         include:
           - os: windows-latest
             arch: x86-64
-          - os: windows-11-arm
-            arch: arm64
     timeout-minutes: 60
     defaults:
       run:
@@ -149,9 +150,12 @@ jobs:
           retention-days: 3
 
   publish:
-    # One array entry per platform job (the windows and linux matrix legs all upload release-* artifacts).
+    # Windows x86-64, PS5 ELF, and Android ARM64 APK all upload release-* artifacts.
+
     needs: [windows, ps5, android]
-    # Publish when all core platforms succeed even if macos runner is cancelled/queued out.
+
+    # Publish once all three build jobs succeed.
+
     if: >-
       always() &&
       ((github.event_name == 'push' && github.ref_type == 'tag') ||
@@ -193,7 +197,8 @@ jobs:
         run: |
           cd dist
           rm -f SHA256SUMS
-          # Require all 10 core standalone binaries; include the 4 macOS binaries when macos succeeded.
+          # Require exactly the three standalone targets (Windows x86-64, PS5 ELF, Android APK).
+
           ver="${{ steps.meta.outputs.cargo_ver }}"
           {
             echo "ps5-dump-forge-$ver-windows-x86-64.exe"
@@ -237,13 +242,10 @@ jobs:
             echo
             echo "---"
             echo
-            echo "Every download is a single standalone file (no .zip archive): app, CLI, PS5 payload (.elf), or Android ARM64 (.apk)." 
-            echo
-            echo "macOS 11 or later: open the macos-arm64 (Apple Silicon) or macos-x86-64 (Intel) .dmg and drag PS5 Dump Forge to Applications. It is ad-hoc signed only (not notarized): on the first launch macOS refuses it; open System Settings > Privacy & Security and choose \"Open Anyway\". The CLI: chmod +x it first (the same Open Anyway step applies)."
+            echo "Every download is a single standalone file (no .zip archive): app, CLI, PS5 payload (.elf), or Android ARM64 (.apk)."
+
             echo
             echo "Windows 10 or 11: run the .exe (it uses the Microsoft Edge WebView2 Runtime, which Windows 11 and most Windows 10 PCs already have). Keep it in a folder you can write to (the app keeps its WebView data beside it). It is not signed, so SmartScreen may stop the first launch: choose \"More info\", then \"Run anyway\"."
-            echo
-            echo "Linux (glibc 2.35 or later, e.g. Ubuntu 22.04 or newer): chmod +x the .AppImage and run it (no install; it keeps its WebView data in data/ beside it). Without FUSE 2 (libfuse2), run it with --appimage-extract-and-run. The Linux CLI is static (musl): a NAS, Alpine or an older glibc too; chmod +x it first."
             echo
             echo "Update the CLI in place with \`ps5-dump-forge update --install\` (checked against SHA256SUMS); the app tells you when a release is out."
             echo
@@ -253,7 +255,8 @@ jobs:
             echo "The web UI has no access control: use it on a trusted network."
             echo "ps5-payload-manager: add https://github.com/$GITHUB_REPOSITORY/releases/latest/download/payloads.json as a custom repository to install and update the payload there (payloads.json carries the .elf's SHA-256)."
             echo
-            echo "SHA256SUMS lists every app, CLI, .elf, and .apk. README, LICENSE (GPL-3.0), the UnRAR license and THIRD-PARTY-NOTICES.md are in the source archives below, the complete corresponding source of this release."
+            echo "SHA256SUMS lists every app, CLI, .elf, and .apk published here. README, LICENSE (GPL-3.0), the UnRAR license and THIRD-PARTY-NOTICES.md are in the source archives below, the complete corresponding source of this release."
+
             case "$REL_TAG" in *-*)
               echo
               echo "Test release: not every format has been tested on a console yet. Keep the original dump." ;;
