@@ -77,9 +77,10 @@ jobs:
           toml 1.1.6+spec-1.1.0 1.2.3+spec-1.1.0
           unicode-normalization 0.1.25 0.1.26
           ureq 3.5.0 3.6.1
-          tauri 2.12.1 2.13.1
-          tauri-build 2.7.1 2.8.1
           EOF
+          # tauri is one family (tauri/macros/runtime/runtime-wry/utils/codegen/build share tight
+          # internal version ranges), so let cargo solve the whole set instead of pinning one.
+          if cargo update -p tauri -p tauri-build 2>&1 | sed 's/^/   /'; then :; else failed="$failed tauri-family"; fi
           if [ -n "$failed" ]; then
             echo "::warning title=semver-updates-failed::${failed}"
           else
