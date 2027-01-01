@@ -13,7 +13,7 @@
 
 ممیزی کامل موتورها، وابستگی‌ها، پچ‌ها و زیرساخت انجام شد. نسخهٔ پروژه (`0.7.3`) با بالادستی (`v0.7.3`) هماهنگ است و آخرین ریلیز «New workflow» کاملاً موفق بوده است. بزرگ‌ترین شکاف نسخه، موتور Vendoredِ `ps5upload` است (`13.1.18` در برابر `v14.0.23`) که انتقال ۳۷ پچ اختصاصی Forge را می‌طلبد؛ **۲۵ مورد از این ۳۷ پچ با فایل‌های تغییریافتهٔ v14 همپوشانی دارند**، بنابراین جایگزینی یا rebase کورکورانه، خروجی FPKG/PlayGo/PS4 را به خطر می‌اندازد. Runtimeِ `ampr-emu-ng` دقیقاً به آخرین نسخهٔ پایدار (`v0.5.4`) به‌روز است.
 
-سه ارتقای امن/عملکردی کم‌خطر و معتبر (`zstd-sys` ← C zstd 1.6.0 رفع `CVE-2026-124851`، `blake3 1.8.9` رفع out-of-bounds read، `flate2 1.2.0` با حفظ backend پیش‌فرض `miniz_oxide`) **از طریق GitHub Actions مجهز به Rust کامل اعمال و با `cargo fmt`، `cargo clippy -D warnings` و ۶۶۴ تست Release تأیید شدند** (اجرای `53107775014`، کامیت `fb47a09`). مهاجرت `ps5upload` به `v14.0.23` به‌دلیل ۲۵/۳۷ برخورد پچ و الزام تست کنسول، به مرحلهٔ بعدی موکول شده است؛ مطابق اصل اصلی مأموریت، کیفیت و سازگاری خروجی PS5 بر تازگی شمارهٔ نسخه‌ها مقدم است.
+چهار ارتقای امن/عملکردی معتبر و تأییدشده با CI: `zstd-sys` ← C zstd 1.6.0 (رفع `CVE-2026-124851`)، `zstd` 0.14.6 / `zstd-safe` 8.5.0، `blake3 1.8.9` (رفع out-of-bounds read)، `lz4_flex 0.14.2`، و `flate2 1.2.0` با حفظ backend پیش‌فرض `miniz_oxide`؛ همگی با `cargo fmt`، `cargo clippy -D warnings` و ۶۶۴ تست Release تأیید شدند (اجراهای `53107775014`، `53109815337`، `53111676851`، `53114860767` و CI `main` `53111670997` شامل ساخت payload PS5 و fsck). مهاجرت `ps5upload` به `v14.0.23` به‌دلیل ۲۵/۳۷ برخورد پچ و الزام تست کنسول، به مرحلهٔ بعدی موکول شده است؛ مطابق اصل اصلی مأموریت، کیفیت و سازگاری خروجی PS5 بر تازگی شمارهٔ نسخه‌ها مقدم است.
 
 ---
 
@@ -37,8 +37,8 @@
 | **PS5Upload PKG / UFS2 Engine** (`ps5upload-pkg`) | `13.1.18` | `v14.0.23` | **`13.1.18` (kept)** | https://github.com/phantomptr/ps5upload | None; v14 adds `addon_ids.rs`, `durable.rs` | Patch `0006` gives ~6× fewer syscalls on contiguous UFS2 reads | `0006` overflow checks required for forged `fs_size` | CI-gated | **Not upgraded** — dependent on FPKG rebase |
 | **Kraken / PFS / PFSC / PlayGo / CNT / FIH / FFPKG / FFPFS / FFPFSC / exFAT** (inside vendored FPKG) | `13.1.18` + patches `0006`–`0038` | `v14.0.23` | **`13.1.18` + full patch series** | https://github.com/phantomptr/ps5upload | Patches preserved: sparse extents, entropy halves, decode speed, digest in memory, thread cap, cancellation, UFS2 range reads, PlayGo own layout (`0037`), PS4 PlayGo/trophies (`0038`) | Proven optimizations retained (e.g. `0021`: 13.4 GB 7z 143 s → 22 s @ 314 MiB) | Output byte-for-byte compatible with previous Forge releases | CI `cargo test --workspace --locked --release`, `fsck.exfat` | **Preserved** |
 | **ampr-emu-ng Runtime / `libSceAmpr.sprx`** | `v0.5.4` | `v0.5.4` (2026-12-17) | **`v0.5.4`** | https://github.com/quer3q/ampr-emu-ng | None needed | Embedded zstd-stored `.sprx`; SHA-256 pinned in `ps5-dump-forge-lz4` | Already latest stable; older runtimes recognized by pinned hashes only | Requires real PS5 console test | **Up to date ✅** |
-| **zstd / zstd-sys** | `0.13.3` / `2.1.2+zstd.1.5.7` (C 1.5.7) | `0.14.6` (C **1.6.0**) / `zstd-sys 2.2.1+zstd.1.6.0` | **`0.13.3` / `2.2.1+zstd.1.6.0`** | https://github.com/gyscos/zstd-rs · https://github.com/facebook/zstd | `cargo update -p zstd-sys --precise 2.2.1+zstd.1.6.0` applied (CVE-2026-124851 + stack-clash protection, no Rust API change) | C 1.6.0 decoder hardening & fixes | semver-compatible with `zstd-safe 7.3.0` / `zstd 0.13.3`; full `zstd 0.14` still deferred (breaking) | `53107775014`: fmt + clippy + 664 tests ✅ | **Upgraded & verified ✅** |
-| **lz4_flex / lz4-sys** | `0.14.0` / `1.11.1+lz4-1.10.0` | C `v1.12.0` | **kept** | https://github.com/lz4/lz4 | None | Stable LZ4 streaming | Wire format stable; affects AMPR LZ4 packs (`ps5-dump-forge-lz4`) | CI-gated | **Not upgraded** — upstream Rust binding release not verified |
+| **zstd / zstd-safe / zstd-sys** | `0.13.3` / `7.3.0` / `2.1.2+zstd.1.5.7` (C 1.5.7) | `0.14.6` / `zstd-safe 8.5.0` / `zstd-sys 2.2.1+zstd.1.6.0` (C **1.6.0**) | **`0.14.6` / `8.5.0` / `2.2.1+zstd.1.6.0`** | https://github.com/gyscos/zstd-rs · https://github.com/facebook/zstd | `zstd = "0.14.6"` in `ps5-dump-forge-lz4`, `ps5-dump-forge-server`, `ps5-dump-forge-zstd` + `cargo update -p zstd --precise 0.14.6` (CVE-2026-124851 + C 1.6.0 memory-safety fixes + stack probing); no source changes needed | C 1.6.0 decoder hardening; zstd-safe 8 soundness fixes | Same compressed stream format; compiles and passes on PS5 payload build (main CI `53111670997`) | Maintenance run `53109815337` + `53114860767`: fmt + clippy `-D warnings` + 664 release tests ✅ | **Upgraded & verified ✅** |
+| **lz4_flex / lz4-sys** | `0.14.0` / `1.11.1+lz4-1.10.0` | `0.14.2` (Rust) · C `v1.12.0` | **`0.14.2` / `1.11.1+lz4-1.10.0`** | https://github.com/lz4/lz4 · crates.io `lz4_flex` | `cargo update -p lz4_flex` applied (used only by vendored `ps5upload-fpkg` with `safe-encode`/`safe-decode`/`checked-decode`); `lz4-sys` unchanged — crates.io has no release bundling C lz4 1.12.0 yet | Stable LZ4 streaming | Wire format unchanged; PS5 `ps5-dump-forge-lz4` uses C `lz4-sys`, unaffected | Maintenance run `53111676851` + `53114860767`: fmt + clippy `-D warnings` + 664 release tests ✅ | **Rust wrapper upgraded & verified ✅ / C lib kept** |
 | **flate2 / miniz_oxide** | `1.1.10` / `0.9.1` | `flate2 v1.2.0` | **`1.2.0` / `0.9.1`** | https://github.com/rust-lang/flate2-rs | `cargo update -p flate2 --precise 1.2.0` applied; default backend remains `miniz_oxide` | 1.2.0 state reuse + small-stream optimizations | **Red line:** patch `0001` still forbids enabling `zlib-rs` / `libdeflater` (PS5 SDK clang lacks AVX-VNNI / VPCLMULQDQ); `sirocco` added only as opt-in dependency | `53107775014`: fmt + clippy + 664 tests ✅ | **Upgraded & verified ✅** |
 | **sevenz-rust2** | `0.24.0` | unverified (no crates.io access) | **`0.24.0`** | Paelli/sevenz-rust2 | None | Bound by `lzma-rust2` patch `0021` | Tested with patched `lzma-rust2` | CI-gated | **Preserved** |
 | **lzma-rust2 (vendored)** | `0.22.0` + patch `0021` | unverified | **`0.22.0` + `0021`** | https://github.com/gyscos/lzma-rust2 | Patch `0021` bounds in-flight MT work units | 13.4 GB solid 7z: 143 s (1 thread) → 22 s (14 threads) @ 314 MiB | Required until upstream bounds the decoder itself | CI-gated | **Preserved (critical patch)** |
@@ -120,10 +120,10 @@ All 38 files in `vendor/patches/` are intact (`0001`–`0038`, with `0021` belon
 |---|---|
 | `ps5upload` `13.1.18` → `v14.0.23` | 25/37 Forge patches collide with v14 sources; requires Rust-enabled three-way rebase, 664-test CI pass, format golden tests and PS5 console validation. Blind replacement would break FPKG/PlayGo/PS4 output. |
 
-| `zstd 0.13.3` → `0.14.x` | Breaking API (`with_prepared_dictionary` borrows dictionary), license change to BSD-3, requires separate migration. |
+| C `lz4 1.12.0` | crates.io `lz4-sys` latest is `1.11.1+lz4-1.10.0`; no published binding bundles C lz4 1.12.0, so C library stays at 1.10.0. |
 | `zlib-rs` / `libdeflater` | Intentionally excluded by patch `0001`: PS5 payload SDK clang lacks required AVX-VNNI / VPCLMULQDQ intrinsics. |
 | `ampr-emu-ng` | Already `v0.5.4`, the latest stable release. |
-| `sevenz-rust2`, `lzma-rust2`, `unrar_sys`, crypto & infra crates | Latest crates.io versions unverifiable from this sandbox; no blind `cargo update`. |
+| `sevenz-rust2` `0.24.0` (index shows up to `0.30.0`), `lzma-rust2` `0.22.0` (up to `0.27.0`), `unrar_sys` `0.5.8` (latest), crypto & infra crates | Deliberately not bumped: `lzma-rust2` carries patch `0021` (`Lzma2ReaderMt`) and is pinned with `sevenz-rust2`; major/minor 7z upgrades need separate rebase + 13.4 GB archive timing test. `unrar_sys`, crypto/infra already at latest observed versions. |
 | Any `libSceAmpr.sprx` change | Requires real PS5 console verification; compile success alone is not acceptance. |
 
 ---
@@ -144,6 +144,20 @@ Transitive lockfile updates: `crc32fast 1.5.2 → 1.5.6`, `constant_time_eq 0.4.
 
 **Guard:** ensure no feature unification enables `flate2/zlib-rs` (patch `0001`), and re-check the PS5 payload build (`scripts/release-ps5.sh`) after any lockfile change.
 
+### 8.1 Second batch — 2027-01-01 (zstd wrapper + lz4_flex), temporary workflow `.github/workflows/engine-maintenance.yml` (removed after use)
+
+| Run | Mode | Result | Change committed |
+|---|---|---|---|
+| `53109815337` | `zstd_014` | ✅ fmt + clippy `-D warnings` + 664 release tests | `zstd 0.13.3 → 0.14.6`, `zstd-safe 7.3.0 → 8.5.0`, `zstd-sys 2.2.1+zstd.1.6.0`; manifests in `ps5-dump-forge-lz4` (incl. build-deps), `ps5-dump-forge-server` (`cfg(target_env = "ps5")` + dev/build), `ps5-dump-forge-zstd` |
+| `53111676851` | `lz4_upgrade` | ✅ fmt + clippy `-D warnings` + 664 release tests | `lz4_flex 0.14.0 → 0.14.2`; `lz4-sys` unchanged |
+| `53114860767` | `lz4_check` | ✅ dry-run check | no changes (lockfile already at `lz4_flex 0.14.2`) |
+
+Main CI `53111670997` then passed on `main` with the upgraded lockfile, including the `ps5` job (`scripts/release-ps5.sh` — full PS5 ELF build + `ps5/test-entry.sh`) and `fsck.exfat` / `fsck-ufs` / `fsck-macos`.
+
+**Compatibility note:** `zstd 0.14.6` API changes noted in the audit (`with_prepared_dictionary` borrows the dictionary) did not require any Forge source edits because Forge does not call the prepared-dictionary API; the workspace compiled unchanged, so the previously deferred breaking upgrade was in practice source-compatible and is now applied. PS5 payload build still passes with patch `0001` intact (`zlib-rs`/`libdeflater` remain excluded).
+
+**Run log note:** the `ps5` CI job is the build gate for the console ELF; actual console Runtime/Payload behaviour (AMPR runtime, PlayGo, payload update) remains untested on hardware as recorded in §6 and §7.
+
 ---
 
 ## 9. Migration Plan for PS5Upload v14.0.23
@@ -161,16 +175,16 @@ Transitive lockfile updates: `crc32fast 1.5.2 → 1.5.6`, `constant_time_eq 0.4.
 | Criterion | Status |
 |---|---|
 | All engines audited | ✅ Yes (§2, §3) |
-| Newer valid versions identified | ✅ Yes (`v14.0.23`, `zstd-sys 2.2.1`, `blake3 1.8.9`, `flate2 1.2.0`, `ampr-emu-ng v0.5.4`) |
-| All compatible upgrades applied | ✅ **Yes** — `zstd-sys 2.2.1+zstd.1.6.0`, `blake3 1.8.9`, `flate2 1.2.0` applied in `fb47a09` and verified by `53107775014` |
+| Newer valid versions identified | ✅ Yes (`v14.0.23`, `zstd 0.14.6`, `lz4_flex 0.14.2`, `zstd-sys 2.2.1`, `blake3 1.8.9`, `flate2 1.2.0`, `ampr-emu-ng v0.5.4`) |
+| All compatible upgrades applied | ✅ **Yes** — batch 1: `zstd-sys 2.2.1+zstd.1.6.0`, `blake3 1.8.9`, `flate2 1.2.0` (`fb47a09`, `53107775014`); batch 2: `zstd 0.14.6` / `zstd-safe 8.5.0` (`53109815337`) and `lz4_flex 0.14.2` (`53111676851`); main CI `53111670997` ✅ |
 | Forge-specific patches preserved | ✅ Yes (all 38 intact) |
-| Build successful | ✅ Upgraded lockfile verified by full `fmt` + `clippy -D warnings` + `cargo test --release` (`53107775014`); release `v0.7.3` (`53099053089`) passed |
-| Existing tests successful | ✅ 664 `cargo test --release` + `cargo fmt` + `cargo clippy -D warnings` passed on upgraded lockfile (`53107775014`); full 5-OS CI `53102575828` passed on baseline |
+| Build successful | ✅ Upgraded lockfile verified by full `fmt` + `clippy -D warnings` + `cargo test --release` (`53107775014`, `53109815337`, `53111676851`); PS5 payload build in main CI `53111670997`; release `v0.7.3` (`53099053089`) passed |
+| Existing tests successful | ✅ 664 `cargo test --release` + `cargo fmt` + `cargo clippy -D warnings` passed on upgraded lockfile (`53107775014`, `53109815337`, `53111676851`); main CI `53111670997` (test + ps5 + fsck) passed |
 | Conversion outputs verified | ⏸ Not run (no fixtures / no Rust locally) |
 | Untested limits stated explicitly | ✅ Yes (§6, §7) |
 | Final report delivered | ✅ This file + `ENGINE_UPGRADE_STATUS.html` |
 
-**Conclusion:** The audit and all compatible, verifiable lockfile upgrades are **complete and CI-verified**. The `ps5upload v13.1.18 → v14.0.23` rebase (25/37 patch collisions) and real-PS5 console validation remain outstanding and are documented in §3 and §9; the mission is **not declared fully complete** until those are executed and verified on hardware, with PS5 output compatibility as the deciding criterion.
+**Conclusion:** The audit and all compatible, verifiable dependency upgrades (including the previously deferred `zstd 0.14.x` wrapper) are **complete and CI-verified**. The `ps5upload v13.1.18 → v14.0.23` rebase (25/37 patch collisions) and real-PS5 console validation remain outstanding and are documented in §3 and §9; the mission is **not declared fully complete** until those are executed and verified on hardware, with PS5 output compatibility as the deciding criterion.
 
 ---
 *Companion visual status report: `ENGINE_UPGRADE_STATUS.html`*
