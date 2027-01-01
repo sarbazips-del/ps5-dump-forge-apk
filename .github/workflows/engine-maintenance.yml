@@ -79,8 +79,15 @@ jobs:
           ureq 3.5.0 3.6.1
           EOF
           # tauri is one family (tauri/macros/runtime/runtime-wry/utils/codegen/build share tight
-          # internal version ranges), so let cargo solve the whole set instead of pinning one.
-          if cargo update -p tauri -p tauri-build 2>&1 | sed 's/^/   /'; then :; else failed="$failed tauri-family"; fi
+          # internal version ranges, and tauri 2.13 pulls muda 0.22 / tray-icon 0.27), so let cargo
+          # solve the whole set instead of pinning one crate.
+          if cargo update \
+              -p tauri -p tauri-build -p tauri-macros -p tauri-runtime -p tauri-runtime-wry \
+              -p tauri-utils -p tauri-codegen -p tray-icon -p muda 2>&1 | sed 's/^/   /'; then
+            :
+          else
+            failed="$failed tauri-family"
+          fi
           if [ -n "$failed" ]; then
             echo "::warning title=semver-updates-failed::${failed}"
           else
