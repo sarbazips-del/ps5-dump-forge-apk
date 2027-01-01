@@ -13,7 +13,7 @@ on:
       mode:
         description: "Mode"
         type: choice
-        options: [dry_run, semver_batch]
+        options: [dry_run, probe, semver_batch]
         default: semver_batch
 
 permissions:
@@ -62,6 +62,35 @@ jobs:
         if: inputs.mode == 'dry_run'
         run: |
           cargo update --dry-run 2>&1 | sed 's/^/DRY /'
+
+      # Why does a plain `cargo update` pick tauri 2.11.6 instead of 2.13.1? Ask cargo.
+      - name: Tauri resolution probe
+        if: inputs.mode == 'probe'
+        run: |
+          : > /tmp/probe.log
+          for spec in "tauri 2.13.1" "tauri-runtime-wry 2.14.0" "tauri-build 2.8.1" "muda 0.22.3" "tray-icon 0.27.0" "wry 0.58.3"; do
+            set -- $spec
+            echo "=== \$1 -> \$2" >> /tmp/probe.log
+            cargo update -p "\$1" --precise "\$2" --dry-run >> /tmp/probe.log 2>&1 || true
+          done
+          echo "=== plain cargo update --dry-run" >> /tmp/probe.log
+          cargo update --dry-run >> /tmp/probe.log 2>&1 || true
+          cat /tmp/probe.log
+
+      - name: Report probe output
+        if: always() && inputs.mode == 'probe'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          f = Path('/tmp/probe.log')
+          text = f.read_text(errors='replace') if f.exists() else 'no probe log'
+          lines = text.splitlines()[-120:]
+          tail = '\n'.join(lines)
+          parts = [tail[i:i+2700] for i in range(0, len(tail), 2700)][:6]
+          for idx, ch in enumerate(parts, 1):
+              enc = ch.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f"::notice title=probe-{idx}/{len(parts)}::{enc}")
+          PY
 
       - name: Verify formatting, lints and full test suite
         if: inputs.mode == 'semver_batch'
