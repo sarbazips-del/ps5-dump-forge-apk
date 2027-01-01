@@ -52,10 +52,39 @@ jobs:
       - name: Apply audited semver-compatible updates
         if: inputs.mode == 'semver_batch'
         run: |
-          # Every requirement in the manifests is a caret range, so a plain `cargo update` is the
-          # semver-compatible batch: it re-solves within the declared ranges only (tauri 2.x ->
-          # 2.13.1, rusls/ureq/serde/sha2/toml/... patches), never across majors.
-          cargo update 2>&1 | sed 's/^/   /' | tee /tmp/update.log
+          # One precise update per crate, none of the tauri family: `cargo update -p tauri
+          # --precise 2.13.1` (and a plain `cargo update`) makes cargo resolve DOWN to tauri
+          # 2.11.6 / muda 0.19.3 / wry 0.55.1 for this workspace (probe runs 53137165749,
+          # 53137602112), so the tauri family stays at 2.12.1 until that is understood.
+          failed=""
+          while read -r pkg from to; do
+            [ -z "$pkg" ] && continue
+            echo "== $pkg $from -> $to"
+            if cargo update -p "$pkg@$from" --precise "$to" 2>&1 | sed 's/^/   /'; then
+              :
+            else
+              failed="$failed $pkg($from->$to)"
+            fi
+          done <<'EOF'
+          aes 0.9.3 0.9.4
+          anyhow 1.0.104 1.0.106
+          cc 1.6.0 1.16.0
+          getrandom 0.4.3 0.4.4
+          libc 0.2.190 0.2.192
+          rustls 0.23.46 0.23.49
+          serde 1.0.229 1.0.230
+          serde_json 1.0.151 1.0.158
+          sha2 0.11.0 0.11.3
+          thiserror 2.0.21 2.0.30
+          toml 1.1.6+spec-1.1.0 1.2.3+spec-1.1.0
+          unicode-normalization 0.1.25 0.1.26
+          ureq 3.5.0 3.6.1
+          EOF
+          if [ -n "$failed" ]; then
+            echo "::warning title=semver-updates-failed::${failed}"
+          else
+            echo "::notice::All targeted updates applied"
+          fi
           grep -A1 -E '^name = "(tauri|tauri-build|tauri-macros|tauri-runtime|tauri-runtime-wry|tauri-utils|tauri-codegen|muda|tray-icon|wry|webkit2gtk|serde|serde_json|sha2|aes|anyhow|cc|getrandom|libc|rustls|thiserror|toml|unicode-normalization|ureq|sevenz-rust2|rfd)"$' Cargo.lock | grep -E '^(name|version)' | paste - - | sed 's/^/LOCK /' | tee /tmp/lock.txt
 
       - name: Dry run listing
