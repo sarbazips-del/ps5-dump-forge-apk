@@ -13,7 +13,7 @@ on:
       mode:
         description: "Upgrade mode"
         type: choice
-        options: [zstd_014, lz4_check]
+        options: [zstd_014, lz4_check, lz4_upgrade]
         default: zstd_014
 
 permissions:
@@ -60,13 +60,18 @@ jobs:
             grep -A1 '^name = "zstd"' Cargo.lock
             grep -A1 '^name = "zstd-safe"' Cargo.lock
             grep -A1 '^name = "zstd-sys"' Cargo.lock
+          elif [[ "${{ inputs.mode }}" == "lz4_upgrade" ]]; then
+            cargo update -p lz4-sys
+            cargo update -p lz4_flex
+            grep -A1 '^name = "lz4-sys"' Cargo.lock
+            grep -A1 '^name = "lz4_flex"' Cargo.lock
           else
             cargo update --dry-run -p lz4_flex -p lz4-sys || true
             cargo update --dry-run || true
           fi
 
       - name: Verify formatting, lints and full test suite
-        if: inputs.mode == 'zstd_014'
+        if: inputs.mode != 'lz4_check'
         run: |
           set -o pipefail
           (cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked --release) 2>&1 | tee /tmp/maint.log
@@ -86,7 +91,7 @@ jobs:
           PY
 
       - name: Commit and push verified changes
-        if: inputs.mode == 'zstd_014'
+        if: inputs.mode != 'lz4_check'
         run: |
           set -euo pipefail
           if git diff --quiet; then
