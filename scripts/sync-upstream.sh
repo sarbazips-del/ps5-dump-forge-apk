@@ -305,6 +305,10 @@ if [[ "$VALIDATE_ANDROID" == true ]]; then
   [[ -n "${ANDROID_NDK_HOME:-}" ]] || fail "VALIDATE_ANDROID=true needs ANDROID_NDK_HOME."
   echo "=== Building and verifying the ARM64 APK for the merged tree before pushing ==="
   scripts/release-android.sh
+  # The build ran in the temporary worktree; the caller's dist/ is where a workflow uploads it.
+  mkdir -p "$ROOT/dist"
+  cp -f dist/ps5-dump-forge-*-android-arm64.apk dist/ps5-dump-forge-*-android-arm64.apk.sha256 \
+    "$ROOT/dist/"
 fi
 
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] \
