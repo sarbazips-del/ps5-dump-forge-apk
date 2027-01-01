@@ -17,6 +17,7 @@ PS5 Dump Forge работает на PS5, Windows, macOS и Linux. Он конв
 | **macOS** | 11 и новее, Apple Silicon или Intel (для каждого свой `.dmg`) | Приложение + CLI |
 | **Windows** | 10 или 11 на x86-64, 11 на arm64 | Приложение + CLI |
 | **Linux** | x86-64 или arm64, glibc 2.35+ (например, Ubuntu 22.04+) | Приложение (`.AppImage`, без установки) + статический CLI |
+| **Android** | 8.0+ (API 26), только ARM64 (`arm64-v8a`) | Нативный Release APK на Tauri 2 |
 
 ## Возможности
 
@@ -221,6 +222,30 @@ sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-
 
 Пейлоад для PS5 собирается в Docker (на любом хосте macOS или Linux с Docker и Node) скриптом `ps5/build.sh`;
 остальные команды описаны в [ps5/README.md](ps5/README.md).
+
+## Android (ARM64)
+
+PS5 Dump Forge включает нативный порт **Tauri 2 Android**, собранный исключительно для **ARM64**
+(`arm64-v8a` / цель Rust `aarch64-linux-android`) как оптимизированный **Release APK** (`ps5-dump-forge-<version>-android-arm64.apk`).
+`armeabi-v7a`, `x86`, `x86_64` и универсальные multi-ABI APK не поставляются.
+
+- **Минимальная версия Android**: Android 8.0 (API 26)
+- **Идентификатор пакета**: `io.github.quer3q.ps5dumpforge` (идентификатор для десктопа остаётся `io.github.quer3q.ps5-dump-forge`)
+- **Архитектура**: только `arm64-v8a` (ELF64 AArch64, нативный движок Rust)
+- **Хранилище и USB OTG**: используется Android **Storage Access Framework (SAF)** с сохраняемыми правами на папку и каталогами приложения на внутренней памяти, SD-карте и USB OTG. Разрешение `MANAGE_EXTERNAL_STORAGE` не запрашивается. Для одиночных файлов без прямого пути используется файловый дескриптор (`/proc/self/fd/<fd>`), поэтому большие образы (50–150 GB) обрабатываются без загрузки в RAM.
+- **Фоновые задачи**: долгие конвертации и передачи выполняются через foreground-сервис Android (`ForgeJobService`), уведомления о прогрессе, кнопку отмены и ограниченный wake lock.
+- **Сеть и PS5**: поддержка Connect (FLINK), SMB, FTP, NFS, обнаружение устройств, отправка payload в `elfldr` и установка `.pkg` на сопряжённую PS5. ELF payload всегда выполняется на самой PS5, никогда на Android.
+- **Установка и обновление**: скачайте `ps5-dump-forge-<version>-android-arm64.apk` и установите на устройство ARM64. APK, подписанный временным ключом, не обновит сборку, подписанную другим ключом.
+- **Локальная сборка**:
+  ```sh
+  # Нужны JDK 17, Android SDK (platform 35, build-tools 35.0.0), NDK 27.2.12479018, Node.js и цель Rust aarch64-linux-android
+  scripts/release-android.sh
+  ```
+- **Ограничения по сравнению с десктопом**:
+  - Встроенное самообновление открывает ссылку на APK в браузере вместо замены бинарника.
+  - «Показать в папке» (Reveal) на Android недоступно.
+  - Некоторые сторонние поставщики документов SAF (например, облачные диски) не дают прямой путь в файловой системе; используйте внутреннюю память, SD-карту или USB OTG.
+  - Термоконтроль и доступное место на телефоне могут ограничивать скорость и максимальный размер образа.
 
 Структура проекта и правила форматов описаны в [AGENTS.md](AGENTS.md), а дизайн-система интерфейса — в
 [DESIGN.md](DESIGN.md).

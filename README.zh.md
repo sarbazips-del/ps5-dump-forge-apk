@@ -14,6 +14,7 @@ PS5 Dump Forge 可在 PS5、Windows、macOS 和 Linux 上运行。它能转换�
 | **macOS** | 11 或更高版本，Apple Silicon 或 Intel（各有一个 `.dmg`） | 应用 + CLI |
 | **Windows** | x86-64 上的 10 或 11，arm64 上的 11 | 应用 + CLI |
 | **Linux** | x86-64 或 arm64，glibc 2.35+（如 Ubuntu 22.04+） | 应用（`.AppImage`，免安装）+ 静态 CLI |
+| **Android** | 8.0+（API 26），仅 ARM64（`arm64-v8a`） | 原生 Tauri 2 Release APK |
 
 ## 功能
 
@@ -143,6 +144,28 @@ sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-
 ```
 
 PS5 载荷用 `ps5/build.sh` 在 Docker 中构建（任何装有 Docker 和 Node 的 macOS 或 Linux 主机都可以）；其余相关命令见 [ps5/README.md](ps5/README.md)。
+
+## Android（ARM64）
+
+PS5 Dump Forge 包含原生的 **Tauri 2 Android** 版本，仅为 **ARM64**（`arm64-v8a` / Rust 目标 `aarch64-linux-android`）编译，输出优化后的 **Release APK**（`ps5-dump-forge-<version>-android-arm64.apk`）。不提供 `armeabi-v7a`、`x86`、`x86_64` 或多 ABI 通用 APK。
+
+- **最低 Android 版本**：Android 8.0（API 26）
+- **包名**：`io.github.quer3q.ps5dumpforge`（桌面端仍为 `io.github.quer3q.ps5-dump-forge`）
+- **架构**：仅 `arm64-v8a`（ELF64 AArch64，原生 Rust 引擎）
+- **存储与 USB OTG**：使用 Android **存储访问框架（SAF）** 的持久化文件夹授权以及应用专属外部目录（内部存储、SD 卡、USB OTG）。不申请 `MANAGE_EXTERNAL_STORAGE`。单个文件没有直接路径时回退为可定位的文件描述符（`/proc/self/fd/<fd>`），因此大型镜像（50–150 GB）以流式处理而不载入内存。
+- **后台任务**：转换与传输在前台服务（`ForgeJobService`）中运行，提供进度通知、取消按钮和受限的唤醒锁。
+- **网络与 PS5**：支持 Connect（FLINK）、SMB、FTP、NFS、设备发现，向 `elfldr` 发送 payload，并在已配对的 PS5 上安装 `.pkg`。PS5 ELF payload 始终在 PS5 上运行，绝不在 Android 上运行。
+- **安装与更新**：下载 `ps5-dump-forge-<version>-android-arm64.apk` 并安装到 ARM64 设备。使用临时密钥签名的 APK 无法覆盖安装由其他密钥签名的版本。
+- **本地构建**：
+  ```sh
+  # 需要 JDK 17、Android SDK（platform 35、build-tools 35.0.0）、NDK 27.2.12479018、Node.js 和 Rust 目标 aarch64-linux-android
+  scripts/release-android.sh
+  ```
+- **与桌面版相比的限制**：
+  - 应用内自更新会在浏览器中打开 APK 下载链接，而不是就地替换可执行文件。
+  - “在文件夹中显示”（Reveal）在 Android 上不可用。
+  - 某些第三方 SAF 文档提供方（如云盘）不提供直接的文件系统路径；请使用内部存储、SD 卡或 USB OTG。
+  - 手机的热管理与可用存储空间可能限制持续速度和最大镜像大小。
 
 目录结构和格式规则见 [AGENTS.md](AGENTS.md)，UI 设计系统见 [DESIGN.md](DESIGN.md)。
 
