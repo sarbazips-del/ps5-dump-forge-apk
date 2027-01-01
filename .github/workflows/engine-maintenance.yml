@@ -93,7 +93,7 @@ jobs:
           else
             echo "::notice::All targeted updates applied"
           fi
-          grep -A1 -E '^name = "(tauri|tauri-build|serde|serde_json|sha2|aes|anyhow|cc|getrandom|libc|rustls|thiserror|toml|unicode-normalization|ureq)"$' Cargo.lock | grep -E '^(name|version)' | paste - - | sed 's/^/LOCK /'
+          grep -A1 -E '^name = "(tauri|tauri-build|tauri-macros|tauri-runtime|tauri-runtime-wry|tauri-utils|tauri-codegen|muda|tray-icon|serde|serde_json|sha2|aes|anyhow|cc|getrandom|libc|rustls|thiserror|toml|unicode-normalization|ureq)"$' Cargo.lock | grep -E '^(name|version)' | paste - - | sed 's/^/LOCK /' | tee /tmp/lock.txt
 
       - name: Dry run listing
         if: inputs.mode == 'dry_run'
@@ -113,11 +113,16 @@ jobs:
           from pathlib import Path
           text = Path('/tmp/maint.log').read_text(errors='replace') if Path('/tmp/maint.log').exists() else 'no log'
           lines = [l for l in text.splitlines() if not l.startswith('  Downloaded ')]
-          errs = [l for l in lines if l.startswith('error') or '::error::' in l or 'FAILED' in l or 'panicked' in l or l.startswith('failures:')]
-          tail = '\n'.join((errs[-80:] if errs else lines[-80:]))
-          for idx, ch in enumerate([tail[i:i+3000] for i in range(0, len(tail), 3000)][-4:], 1):
+          tail = '\n'.join(lines[-70:])
+          parts = [tail[i:i+2800] for i in range(0, len(tail), 2800)][-5:]
+          for idx, ch in enumerate(parts, 1):
               enc = ch.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-              print(f"::error title=maint-log-{idx}::{enc}")
+              print(f"::error title=raw-log-{idx}/{len(parts)}::{enc}")
+          lockf = Path('/tmp/lock.txt')
+          if lockf.exists():
+              lock = lockf.read_text(errors='replace')[-2500:]
+              enc = lock.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f"::error title=lock-versions::{enc}")
           PY
 
       - name: Commit and push verified changes
