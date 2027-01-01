@@ -32,6 +32,11 @@ ps5-dump-forge-updater.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
 
+# The system's open dialog (`system_dialog.rs`); GTK 3 on Linux, which tauri links already.
+# Desktop targets only: Android has no rfd backend and uses Forge's picker / SAF.
+[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
+rfd = { version = "0.17.2", default-features = false, features = ["gtk3"] }
+
 # The WebView2 runtime check before any window (main.rs); already in tauri's tree on Windows.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"

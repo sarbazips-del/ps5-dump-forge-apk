@@ -1,13 +1,13 @@
-// The desktop app's transport: Tauri IPC, Tauri events and Forge's own picker over `list_dir`.
+// The desktop app's transport: Tauri IPC, Tauri events, the system's file dialog and Forge's own picker over `list_dir`.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
-import { setAndroidOs } from "./android";
+import { isAndroid, setAndroidOs } from "./android";
 import { basename } from "./paths";
-import { picker, type Listing, type SavedDevices } from "./Picker";
-import type { DropEvent, Transport, Unlisten } from "./transport";
+import { picker, type Listing, type SavedDevices, type SystemKind } from "./Picker";
+import type { DropEvent, PickOptions, Transport, Unlisten } from "./transport";
 
 /** This device's roots in the picker: the home folder and the volume folders there are (Windows:
  * each drive A: to Z:; Linux: also every mounted disk), checked for existence only by
@@ -18,10 +18,20 @@ async function localRoots(): Promise<Listing> {
   return { path: null, parent: null, entries: paths.map((p) => ({ name: basename(p) || p, path: p, dir: true, size: null })) };
 }
 
-/** Forge's picker: this device's folders and, while another device is online, a tab for each. */
+/** The system dialog, or Forge's picker: this device's folders and, while another device is online, a tab for each.
+ * Android has no `pick_system` (rfd is desktop-only): Forge's picker and SAF only. */
 const { pick, pickFiles } = picker({
   list: (path) => (path === null ? localRoots() : invoke("list_dir", { path })),
   saved: () => invoke<SavedDevices>("connect_state"),
+  ...(isAndroid()
+    ? {}
+    : {
+        system: {
+          either: /Mac/.test(navigator.userAgent),
+          pick: (o: PickOptions, kind: SystemKind) =>
+            invoke("pick_system", { kind, title: o.title, extensions: kind === "folder" ? null : o.extensions, start: o.start }),
+        },
+      }),
 });
 
 /** The webview's drag and drop (Tauri 2 keeps it on, so the page sees no HTML5 file drops).
