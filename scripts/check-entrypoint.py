@@ -85,6 +85,32 @@ def main() -> int:
     if missing:
         problems.append("commands missing from invoke_handler: " + ", ".join(missing))
 
+    # A reconciliation that ran on a stale base can leave a command declared (or registered) twice.
+    declared: list[str] = []
+    for line in strip_comments(lib).splitlines():
+        match = re.match(r"\s*(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)", line)
+        if match and match.group(1) in cmds:
+            declared.append(match.group(1))
+    doubled = sorted({name for name in declared if declared.count(name) > 1})
+    if doubled:
+        problems.append("commands declared twice in lib.rs: " + ", ".join(doubled))
+    handler = re.search(
+        r"\.invoke_handler\(\s*tauri::generate_handler!\[(.*?)\]\s*\)", lib, re.S
+    )
+    if handler:
+        names = [
+            name.split("::")[-1]
+            for name in re.findall(
+                r"(?:[A-Za-z_]\w*::)*([A-Za-z_]\w*)",
+                strip_comments(re.sub(r"#\[[^\]]*\]", "", handler.group(1))),
+            )
+        ]
+        repeated = sorted({name for name in names if names.count(name) > 1})
+        if repeated:
+            problems.append(
+                "commands registered twice in invoke_handler: " + ", ".join(repeated)
+            )
+
     lost = sorted(ANDROID_COMMANDS - cmds)
     if lost:
         problems.append("Android commands lost from lib.rs: " + ", ".join(lost))
