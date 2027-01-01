@@ -1,0 +1,127 @@
+name: Engine Maintenance (temporary)
+
+# Temporary Rust-equipped runner for audited, semver-compatible dependency updates.
+# Dispatched on main with target_ref set to the working branch; removed after use.
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: "Branch to upgrade and push back to"
+        type: string
+        required: true
+        default: "arena/abd50104-ps5-dump-forge-apk"
+      mode:
+        description: "Mode"
+        type: choice
+        options: [dry_run, semver_batch]
+        default: semver_batch
+
+permissions:
+  contents: write
+
+jobs:
+  upgrade:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.target_ref }}
+          persist-credentials: true
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
+
+      - name: Install Tauri Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
+            librsvg2-dev libayatana-appindicator3-dev patchelf file
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - name: Build frontend for tauri-build
+        working-directory: app
+        run: npm ci && npm run build
+
+      - name: Apply audited semver-compatible updates
+        if: inputs.mode == 'semver_batch'
+        run: |
+          set -uo pipefail
+          set -o pipefail
+          failed=""
+          while read -r pkg from to; do
+            [ -z "$pkg" ] && continue
+            echo "== $pkg $from -> $to"
+            if cargo update -p "$pkg@$from" --precise "$to" 2>&1 | sed 's/^/   /'; then
+              :
+            else
+              failed="$failed $pkg($from->$to)"
+            fi
+          done <<'EOF'
+          aes 0.9.3 0.9.4
+          anyhow 1.0.104 1.0.106
+          cc 1.6.0 1.16.0
+          getrandom 0.4.3 0.4.4
+          libc 0.2.190 0.2.192
+          rustls 0.23.46 0.23.49
+          serde 1.0.229 1.0.230
+          serde_json 1.0.151 1.0.158
+          sha2 0.11.0 0.11.3
+          thiserror 2.0.21 2.0.30
+          toml 1.1.6+spec-1.1.0 1.2.3+spec-1.1.0
+          unicode-normalization 0.1.25 0.1.26
+          ureq 3.5.0 3.6.1
+          tauri 2.12.1 2.13.1
+          tauri-build 2.7.1 2.8.1
+          EOF
+          if [ -n "$failed" ]; then
+            echo "::warning title=semver-updates-failed::${failed}"
+          else
+            echo "::notice::All targeted updates applied"
+          fi
+          grep -A1 -E '^name = "(tauri|tauri-build|serde|serde_json|sha2|aes|anyhow|cc|getrandom|libc|rustls|thiserror|toml|unicode-normalization|ureq)"$' Cargo.lock | grep -E '^(name|version)' | paste - - | sed 's/^/LOCK /'
+
+      - name: Dry run listing
+        if: inputs.mode == 'dry_run'
+        run: |
+          cargo update --dry-run 2>&1 | sed 's/^/DRY /'
+
+      - name: Verify formatting, lints and full test suite
+        if: inputs.mode == 'semver_batch'
+        run: |
+          set -o pipefail
+          (cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked --release) 2>&1 | tee /tmp/maint.log
+
+      - name: Report verification log tail on failure
+        if: failure() && inputs.mode == 'semver_batch'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          text = Path('/tmp/maint.log').read_text(errors='replace') if Path('/tmp/maint.log').exists() else 'no log'
+          lines = [l for l in text.splitlines() if not l.startswith('  Downloaded ')]
+          errs = [l for l in lines if l.startswith('error') or '::error::' in l or 'FAILED' in l or 'panicked' in l or l.startswith('failures:')]
+          tail = '\n'.join((errs[-80:] if errs else lines[-80:]))
+          for idx, ch in enumerate([tail[i:i+3000] for i in range(0, len(tail), 3000)][-4:], 1):
+              enc = ch.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f"::error title=maint-log-{idx}::{enc}")
+          PY
+
+      - name: Commit and push verified changes
+        if: inputs.mode == 'semver_batch' && success()
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "::notice::No changes"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          git commit -m "Rust: semver-compatible dependency batch (tauri 2.13.1, serde 1.0.230, rustls 0.23.49, ureq 3.6.1, sha2 0.11.3)"
+          git push origin "HEAD:${{ inputs.target_ref }}"
