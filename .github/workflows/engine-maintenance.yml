@@ -52,7 +52,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           text = Path('/tmp/maint.log').read_text(errors='replace') if Path('/tmp/maint.log').exists() else 'no log'
-          tail = text[-12000:]
+          lines = [l for l in text.splitlines() if not l.startswith('  Downloaded ')]
+          errs = [l for l in lines if l.startswith('error') or '::error::' in l or 'FAILED' in l or 'panicked' in l or l.startswith('failures:')]
+          tail = '\n'.join((errs[-80:] if errs else lines[-80:]))
           for idx, ch in enumerate([tail[i:i+3000] for i in range(0, len(tail), 3000)][-4:], 1):
               enc = ch.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
               print(f"::error title=maint-log-{idx}::{enc}")
