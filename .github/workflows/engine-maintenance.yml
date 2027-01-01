@@ -43,10 +43,20 @@ jobs:
 
       - name: Verify formatting, lints and full test suite
         run: |
-          set -euo pipefail
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked --release
+          set -o pipefail
+          (cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked --release) 2>&1 | tee /tmp/maint.log
+
+      - name: Report verification log tail on failure
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          text = Path('/tmp/maint.log').read_text(errors='replace') if Path('/tmp/maint.log').exists() else 'no log'
+          tail = text[-12000:]
+          for idx, ch in enumerate([tail[i:i+3000] for i in range(0, len(tail), 3000)][-4:], 1):
+              enc = ch.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f"::error title=maint-log-{idx}::{enc}")
+          PY
 
       - name: Commit and push verified Cargo.lock
         run: |
