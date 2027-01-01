@@ -137,22 +137,46 @@ git show "${base_sha}:${MAIN_RS}" > "$tmp_dir/base-main.rs" \
   || fail "Cannot read $MAIN_RS at the recorded base $base_sha."
 cp "$LIB_RS" "$tmp_dir/current-lib.rs"
 
+# Files whose fork version is the truth on a conflict (fork rules): the workflows and scripts
+# that build the ARM64 APK, and the reports. Everything else must merge or wait for a human.
+KEEP_OURS=(
+  "$MAIN_RS"
+  .github/workflows/android.yml
+  .github/workflows/release.yml
+  .github/workflows/upstream-sync.yml
+  scripts/release-android.sh
+  ENGINE_UPGRADE_REPORT.md
+  ENGINE_UPGRADE_STATUS.html
+  BACKUP_PROMPT.md
+)
+
 merging=false
 if [[ "$need_merge" == true ]]; then
   if git merge --no-commit --no-edit "$upstream_sha" >/dev/null 2>&1; then
     merging=true
   else
-    conflicts=$(git diff --name-only --diff-filter=U | paste -sd, -)
-    others=$(git diff --name-only --diff-filter=U | grep -vxF "$MAIN_RS" || true)
-    if [[ -n "$others" ]]; then
+    kept=()
+    unhandled=()
+    while IFS= read -r file; do
+      [[ -z "$file" ]] && continue
+      keep=false
+      for owned in "${KEEP_OURS[@]}"; do
+        [[ "$file" == "$owned" ]] && keep=true
+      done
+      if [[ "$keep" == true && -f "$file" ]]; then
+        git checkout --ours -- "$file"
+        git add -- "$file"
+        kept+=("$file")
+      else
+        unhandled+=("$file")
+      fi
+    done < <(git diff --name-only --diff-filter=U)
+    if (( ${#unhandled[@]} > 0 )); then
       git merge --abort || true
-      fail "Upstream merge conflicted outside $MAIN_RS: ${conflicts}. Resolve those files in a reviewable change, then sync again."
+      fail "Upstream merge conflicted in files the fork does not own: ${unhandled[*]}. Resolve them by hand, then sync again."
     fi
-    # The fork's main.rs is a shim: keep it; the shell changes are reconciled into lib.rs below.
-    git checkout --ours -- "$MAIN_RS"
-    git add -- "$MAIN_RS"
     merging=true
-    printf 'Resolved the main.rs conflict by keeping the fork shim; reconciling into %s.\n' "$LIB_RS"
+    printf 'Kept the fork version of: %s\n' "${kept[*]}"
   fi
 fi
 
@@ -196,10 +220,38 @@ python3 scripts/align-version.py
 # Format when cargo is installed (CI has the pinned toolchain); keeps the merge fmt-clean.
 if command -v cargo >/dev/null 2>&1; then
   cargo fmt --all
+  # --locked is what CI always builds with, so a lock that no longer resolves is a failed sync.
+  # An offline update only adds/removes what the merged manifests changed; it never upgrades.
+  if ! cargo metadata --locked --format-version 1 >/dev/null 2>&1; then
+    printf 'Cargo.lock does not match the merged manifests; resolving offline.\n'
+    cargo update --workspace --offline || cargo generate-lockfile --offline
+  fi
+  cargo metadata --locked --format-version 1 >/dev/null \
+    || fail "Cargo.lock still does not resolve after the merge; nothing is pushed."
 fi
 
 bash scripts/check-versions.sh
+python3 scripts/check-entrypoint.py --repair
 python3 scripts/check-entrypoint.py
+
+# FORK_RULES.md: the fork's own build inputs must still be there after the merge.
+for required in \
+  .github/workflows/android.yml \
+  .github/workflows/release.yml \
+  scripts/release-android.sh \
+  app/src-tauri/android-overlay/patch-android-project.py \
+  app/src-tauri/src/android.rs \
+  app/src-tauri/tauri.android.conf.json \
+  app/src-tauri/src/lib.rs.upstream-base; do
+  [[ -e "$required" ]] || fail "The merge dropped a file the ARM64 APK build needs: $required"
+done
+grep -q 'tauri::mobile_entry_point' "$LIB_RS" \
+  || fail "lib.rs lost the mobile entry point; the APK would not build."
+grep -q 'arm64-v8a' scripts/release-android.sh \
+  || fail "scripts/release-android.sh lost its arm64-v8a verification."
+[[ -n "$(ls vendor/patches/00*.patch 2>/dev/null)" ]] \
+  || fail "vendor/patches is empty: the fork's license/FPKG patch series is missing."
+
 if git grep -nE '^(<<<<<<<|=======|>>>>>>>)' -- . >/dev/null 2>&1; then
   git grep -nE '^(<<<<<<<|=======|>>>>>>>)' -- . | head -20 >&2
   fail "Conflict markers are left in the merged tree; nothing is pushed."
