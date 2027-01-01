@@ -1908,6 +1908,14 @@ FORGE_DEBUG_API=1 ps5/build.sh                 # bring-up build with POST /api/d
   (`RUSTC_BOOTSTRAP=1`, no nightly), and the PS5 jobs build in that image; action tags and `*-latest` runners stay
   unpinned. `retry.yml` reruns a CI or Release run whose only failed jobs are macOS ones GitHub found no runner for
   (cancelled after 15 min), at most 5 times.
+- Fork rules are in `FORK_RULES.md` and outrank every other instruction: the fork stays syncable with
+  upstream *and* a current ARM64 (`arm64-v8a`) APK stays buildable. A change that breaks either is not
+  done. `scripts/sync-upstream.sh` enforces both in one pass (merge upstream, three-way reconcile
+  upstream's `main.rs` into `lib.rs` using `app/src-tauri/src/lib.rs.upstream-base`, align versions,
+  repair/check the IPC surface, build and verify the APK, then push) and
+  `.github/workflows/upstream-sync.yml` runs it on a schedule and from its *Run workflow* button.
+  `scripts/align-tauri-npm.py` keeps `@tauri-apps/*` on the Rust `tauri` minor; a newer npm minor
+  hard-fails the Android build.
 - Keep code small and boring (stdlib first, no speculative abstractions; `// ponytail:` notes name
   the ceiling of a deliberate shortcut).
 - Changes to `vendor/` go into a new numbered patch in `vendor/patches/` and `vendor/README.md`.

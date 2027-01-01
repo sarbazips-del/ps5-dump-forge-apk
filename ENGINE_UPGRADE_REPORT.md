@@ -5,15 +5,15 @@
 **Active fork:** https://github.com/sarbazips-del/ps5-dump-forge-apk  
 > Note: `https://github.com/sarbazips-del/ps5-dump-forge` (as written in the mission brief) returns HTTP 404; the real fork is `sarbazips-del/ps5-dump-forge-apk`.  
 **Branch of this report:** `arena/abd50104-ps5-dump-forge-apk`  
-**Status:** 🟢 **Audit complete; fork synced to upstream `v0.7.3` (and `v0.7.4` next); dependency batches 1–3 verified by full Rust CI (`53107775014`, `53137838625`); `ps5upload v14.0.23` rebase still pending** (see §7–§10).
+**Status:** 🟢 **Audit complete; fork synced to upstream `v0.7.4` (`519b13a`); dependency batches 1–3 verified by full Rust CI (`53107775014`, `53137838625`); automatic upstream sync with the ARM64 APK as a hard gate added (§8.3); `ps5upload v14.0.23` rebase still pending** (see §7–§10).
 
 ---
 
 ## خلاصهٔ اجرایی (فارسی)
 
-ممیزی کامل موتورها، وابستگی‌ها، پچ‌ها و زیرساخت انجام شد. نسخهٔ پروژه (`0.7.3`) با بالادستی (`v0.7.3`) هماهنگ است و آخرین ریلیز «New workflow» کاملاً موفق بوده است. بزرگ‌ترین شکاف نسخه، موتور Vendoredِ `ps5upload` است (`13.1.18` در برابر `v14.0.23`) که انتقال ۳۷ پچ اختصاصی Forge را می‌طلبد؛ **۲۵ مورد از این ۳۷ پچ با فایل‌های تغییریافتهٔ v14 همپوشانی دارند**، بنابراین جایگزینی یا rebase کورکورانه، خروجی FPKG/PlayGo/PS4 را به خطر می‌اندازد. Runtimeِ `ampr-emu-ng` دقیقاً به آخرین نسخهٔ پایدار (`v0.5.4`) به‌روز است.
+ممیزی کامل موتورها، وابستگی‌ها، پچ‌ها و زیرساخت انجام شد. نسخهٔ پروژه (`0.7.4`) با بالادستی (`v0.7.4`) هماهنگ است و آخرین ریلیز «New workflow» کاملاً موفق بوده است. بزرگ‌ترین شکاف نسخه، موتور Vendoredِ `ps5upload` است (`13.1.18` در برابر `v14.0.23`) که انتقال ۳۸ پچ اختصاصی Forge را می‌طلبد؛ **۲۵ مورد از این ۳۸ پچ با فایل‌های تغییریافتهٔ v14 همپوشانی دارند**، بنابراین جایگزینی یا rebase کورکورانه، خروجی FPKG/PlayGo/PS4 را به خطر می‌اندازد. Runtimeِ `ampr-emu-ng` دقیقاً به آخرین نسخهٔ پایدار (`v0.5.4`) به‌روز است.
 
-چهار ارتقای امن/عملکردی معتبر و تأییدشده با CI: `zstd-sys` ← C zstd 1.6.0 (رفع `CVE-2026-124851`)، `zstd` 0.14.6 / `zstd-safe` 8.5.0، `blake3 1.8.9` (رفع out-of-bounds read)، `lz4_flex 0.14.2`، و `flate2 1.2.0` با حفظ backend پیش‌فرض `miniz_oxide`؛ همگی با `cargo fmt`، `cargo clippy -D warnings` و ۶۶۴ تست Release تأیید شدند (اجراهای `53107775014`، `53109815337`، `53111676851`، `53114860767` و CI `main` `53111670997` شامل ساخت payload PS5 و fsck). مهاجرت `ps5upload` به `v14.0.23` به‌دلیل ۲۵/۳۷ برخورد پچ و الزام تست کنسول، به مرحلهٔ بعدی موکول شده است؛ مطابق اصل اصلی مأموریت، کیفیت و سازگاری خروجی PS5 بر تازگی شمارهٔ نسخه‌ها مقدم است.
+چهار ارتقای امن/عملکردی معتبر و تأییدشده با CI: `zstd-sys` ← C zstd 1.6.0 (رفع `CVE-2026-124851`)، `zstd` 0.14.6 / `zstd-safe` 8.5.0، `blake3 1.8.9` (رفع out-of-bounds read)، `lz4_flex 0.14.2`، و `flate2 1.2.0` با حفظ backend پیش‌فرض `miniz_oxide`؛ همگی با `cargo fmt`، `cargo clippy -D warnings` و ۶۶۴ تست Release تأیید شدند (اجراهای `53107775014`، `53109815337`، `53111676851`، `53114860767` و CI `main` `53111670997` شامل ساخت payload PS5 و fsck). مهاجرت `ps5upload` به `v14.0.23` به‌دلیل ۲۵/۳۸ برخورد پچ و الزام تست کنسول، به مرحلهٔ بعدی موکول شده است؛ مطابق اصل اصلی مأموریت، کیفیت و سازگاری خروجی PS5 بر تازگی شمارهٔ نسخه‌ها مقدم است.
 
 ---
 
@@ -21,7 +21,7 @@
 
 1. Extracted exact versions from `Cargo.lock`, `Cargo.toml`, `vendor/README.md`, `vendor/ampr-emu-ng/VERSION`, and `crates/ps5-dump-forge-lz4/src/runtime.rs`.
 2. Cloned `phantomptr/ps5upload` at `v13.1.18` (`377cf2470096f2066549250665aa4d5ac3717612`) and `v14.0.23` (`81dffbaba8d9d8835390a35fe358e4878fcca5d8`) and diffed `engine/crates/ps5upload-fpkg` and `engine/crates/ps5upload-pkg`.
-3. Mapped all 38 patch files in `vendor/patches/` to the upstream v14 diff to quantify rebase overlap.
+3. Mapped all 39 patch files in `vendor/patches/` to the upstream v14 diff to quantify rebase overlap.
 4. Checked official GitHub releases/tags for `phantomptr/ps5upload`, `quer3q/ampr-emu-ng`, `quer3q/ps5-dump-forge`, `facebook/zstd`, `gyscos/zstd-rs`, `lz4/lz4`, `rust-lang/flate2-rs`, and `BLAKE3-team/BLAKE3`.
 5. Counted 664 unit tests across workspace crates and vendored crates; reviewed CI gates in `.github/workflows/ci.yml` and release gates in `.github/workflows/release.yml`.
 
@@ -33,9 +33,9 @@
 
 | Engine | Previous Version | Latest Stable | Selected Version | Official Repository | Changes | Performance | Compatibility | Tests | Result |
 |---|---|---|---|---|---|---|---|---|---|
-| **PS5Upload FPKG Engine** (`ps5upload-fpkg`) | `13.1.18` + 37 Forge patches | `v14.0.23` (2027-01-01) | **`13.1.18` (kept)** | https://github.com/phantomptr/ps5upload | None applied; v14 delta analysed (16 changed/new `src` files, 5 new modules) | v14 adds DLC/trophy/package helpers; not measured in Forge | 25/37 Forge patches overlap v14 files; high regression risk | 664 workspace tests (CI-gated, not run locally) | **Not upgraded** — needs Rust-equipped rebase + CI + console test |
+| **PS5Upload FPKG Engine** (`ps5upload-fpkg`) | `13.1.18` + 38 Forge patches | `v14.0.23` (2027-01-01) | **`13.1.18` (kept)** | https://github.com/phantomptr/ps5upload | None applied; v14 delta analysed (16 changed/new `src` files, 5 new modules) | v14 adds DLC/trophy/package helpers; not measured in Forge | 25/38 Forge patches overlap v14 files; high regression risk | 664 workspace tests (CI-gated, not run locally) | **Not upgraded** — needs Rust-equipped rebase + CI + console test |
 | **PS5Upload PKG / UFS2 Engine** (`ps5upload-pkg`) | `13.1.18` | `v14.0.23` | **`13.1.18` (kept)** | https://github.com/phantomptr/ps5upload | None; v14 adds `addon_ids.rs`, `durable.rs` | Patch `0006` gives ~6× fewer syscalls on contiguous UFS2 reads | `0006` overflow checks required for forged `fs_size` | CI-gated | **Not upgraded** — dependent on FPKG rebase |
-| **Kraken / PFS / PFSC / PlayGo / CNT / FIH / FFPKG / FFPFS / FFPFSC / exFAT** (inside vendored FPKG) | `13.1.18` + patches `0006`–`0038` | `v14.0.23` | **`13.1.18` + full patch series** | https://github.com/phantomptr/ps5upload | Patches preserved: sparse extents, entropy halves, decode speed, digest in memory, thread cap, cancellation, UFS2 range reads, PlayGo own layout (`0037`), PS4 PlayGo/trophies (`0038`) | Proven optimizations retained (e.g. `0021`: 13.4 GB 7z 143 s → 22 s @ 314 MiB) | Output byte-for-byte compatible with previous Forge releases | CI `cargo test --workspace --locked --release`, `fsck.exfat` | **Preserved** |
+| **Kraken / PFS / PFSC / PlayGo / CNT / FIH / FFPKG / FFPFS / FFPFSC / exFAT** (inside vendored FPKG) | `13.1.18` + patches `0006`–`0040` | `v14.0.23` | **`13.1.18` + full patch series** | https://github.com/phantomptr/ps5upload | Patches preserved: sparse extents, entropy halves, decode speed, digest in memory, thread cap, cancellation, UFS2 range reads, PlayGo own layout (`0037`), PS4 PlayGo/trophies (`0038`), licence-only DLC (`0039`), two-digit PS4 trophy names (`0040`) | Proven optimizations retained (e.g. `0021`: 13.4 GB 7z 143 s → 22 s @ 314 MiB) | Output byte-for-byte compatible with previous Forge releases | CI `cargo test --workspace --locked --release`, `fsck.exfat` | **Preserved** |
 | **ampr-emu-ng Runtime / `libSceAmpr.sprx`** | `v0.5.4` | `v0.5.4` (2026-12-17) | **`v0.5.4`** | https://github.com/quer3q/ampr-emu-ng | None needed | Embedded zstd-stored `.sprx`; SHA-256 pinned in `ps5-dump-forge-lz4` | Already latest stable; older runtimes recognized by pinned hashes only | Requires real PS5 console test | **Up to date ✅** |
 | **zstd / zstd-safe / zstd-sys** | `0.13.3` / `7.3.0` / `2.1.2+zstd.1.5.7` (C 1.5.7) | `0.14.6` / `zstd-safe 8.5.0` / `zstd-sys 2.2.1+zstd.1.6.0` (C **1.6.0**) | **`0.14.6` / `8.5.0` / `2.2.1+zstd.1.6.0`** | https://github.com/gyscos/zstd-rs · https://github.com/facebook/zstd | `zstd = "0.14.6"` in `ps5-dump-forge-lz4`, `ps5-dump-forge-server`, `ps5-dump-forge-zstd` + `cargo update -p zstd --precise 0.14.6` (CVE-2026-124851 + C 1.6.0 memory-safety fixes + stack probing); no source changes needed | C 1.6.0 decoder hardening; zstd-safe 8 soundness fixes | Same compressed stream format; compiles and passes on PS5 payload build (main CI `53111670997`) | Maintenance run `53109815337` + `53114860767`: fmt + clippy `-D warnings` + 664 release tests ✅ | **Upgraded & verified ✅** |
 | **lz4_flex / lz4-sys** | `0.14.0` / `1.11.1+lz4-1.10.0` | `0.14.2` (Rust) · C `v1.12.0` | **`0.14.2` / `1.11.1+lz4-1.10.0`** | https://github.com/lz4/lz4 · crates.io `lz4_flex` | `cargo update -p lz4_flex` applied (used only by vendored `ps5upload-fpkg` with `safe-encode`/`safe-decode`/`checked-decode`); `lz4-sys` unchanged — crates.io has no release bundling C lz4 1.12.0 yet | Stable LZ4 streaming | Wire format unchanged; PS5 `ps5-dump-forge-lz4` uses C `lz4-sys`, unaffected | Maintenance run `53111676851` + `53114860767`: fmt + clippy `-D warnings` + 664 release tests ✅ | **Rust wrapper upgraded & verified ✅ / C lib kept** |
@@ -58,7 +58,7 @@ Cloned both tags; diff of `engine/crates/` shows **16 changed/new `src` files** 
 - New modules: `dlc_unlocker.rs`, `languages.rs`, `ps4_trophy.rs` (FPKG); `addon_ids.rs`, `durable.rs` (PKG).
 - Release notes v14.0.0–v14.0.23 are dominated by the PS5Upload desktop app and on-console helper (cloud sources, install-on-another-console, trophies UI, save-restore fix in 14.0.10, firmware 14.40/14.42 support), with engine-side additions such as addon-ID warnings for PS4 packages, durable downloads, and PS4 trophy handling.
 
-**Patch collision map (mechanical file overlap):** 25 of 37 PS5Upload patches touch files modified in v14:
+**Patch collision map (mechanical file overlap):** 25 of 38 PS5Upload patches touch files modified in v14:
 
 | Patches | Overlapping v14 files |
 |---|---|
@@ -78,7 +78,7 @@ Cloned both tags; diff of `engine/crates/` shows **16 changed/new `src` files** 
 
 ## 4. Preserved Forge-Specific Patches (Do Not Remove)
 
-All 38 files in `vendor/patches/` are intact (`0001`–`0038`, with `0021` belonging to `vendor/lzma-rust2`). Non-negotiable items:
+All 39 files in `vendor/patches/` are intact (`0001`–`0040`, with `0021` belonging to `vendor/lzma-rust2`; `0039` is the licence-only DLC package and `0040` the two-digit PS4 trophy names, both synced from upstream `v0.7.4`). Non-negotiable items:
 
 - **`0001-cargo-pins`**: keeps `edition = "2021"`, removes `flate2/zlib-rs` and `libdeflater` (PS5 payload SDK clang cannot compile libdeflate's AVX-VNNI / VPCLMULQDQ intrinsics), adds `test-support/test_tmp.rs`.
 - **`0002` + `0003`**: `prepare`/`write_package` split for caller-owned output, `BuildRequest::production`, `env_overrides: false`, 256 MiB whole-file read cap.
@@ -86,7 +86,7 @@ All 38 files in `vendor/patches/` are intact (`0001`–`0038`, with `0021` belon
 - **`0006`**: UFS2 contiguous range reads + pointer-block cache + integer-overflow guards.
 - **`0007`–`0018`, `0022`**: Kraken sparse extents, entropy halves, decode speed, digest-in-memory, thread cap, parallel write/sweep.
 - **`0021`**: `Lzma2ReaderMt` bounded work-unit dispatch (memory leak prevention).
-- **`0032`–`0038`**: delta build, DLC entitlement key, PS4 zlib PFSC, addcont service IDs, SFO rows/precheck, PlayGo own layout, PS4 PlayGo trophies.
+- **`0032`–`0040`**: delta build, DLC entitlement key, PS4 zlib PFSC, addcont service IDs, SFO rows/precheck, PlayGo own layout, PS4 PlayGo trophies, licence-only DLC package, two-digit PS4 trophy names.
 
 `vendor/README.md` documents the exact regeneration procedure (pristine `v13.1.18` + patch series reproduces the vendored trees) and gate commands:
 `cargo fmt -p ps5upload-fpkg -p ps5upload-pkg --check`, `cargo clippy -p ps5upload-fpkg -p ps5upload-pkg --all-targets`, `cargo test -p ps5upload-fpkg -p ps5upload-pkg --release`.
@@ -118,7 +118,7 @@ All 38 files in `vendor/patches/` are intact (`0001`–`0038`, with `0021` belon
 
 | Item | Reason |
 |---|---|
-| `ps5upload` `13.1.18` → `v14.0.23` | 25/37 Forge patches collide with v14 sources; requires Rust-enabled three-way rebase, 664-test CI pass, format golden tests and PS5 console validation. Blind replacement would break FPKG/PlayGo/PS4 output. |
+| `ps5upload` `13.1.18` → `v14.0.23` | 25/38 Forge patches collide with v14 sources; requires Rust-enabled three-way rebase, 664-test CI pass, format golden tests and PS5 console validation. Blind replacement would break FPKG/PlayGo/PS4 output. |
 
 | C `lz4 1.12.0` | crates.io `lz4-sys` latest is `1.11.1+lz4-1.10.0`; no published binding bundles C lz4 1.12.0, so C library stays at 1.10.0. |
 | `zlib-rs` / `libdeflater` | Intentionally excluded by patch `0001`: PS5 payload SDK clang lacks required AVX-VNNI / VPCLMULQDQ intrinsics. |
@@ -171,11 +171,59 @@ Main CI `53111670997` then passed on `main` with the upgraded lockfile, includin
 
 **Upstream sync (fork catch-up, PRs #23–#25):** the fork now carries upstream `431ebd6`, `0b80d35` and `b95ad31` (Make patch naming `patchName`, optional system file picker over `rfd 0.17.2` with all 12 locales, `retry.yml`; documentation/notice fixes). Fork adaptations: `pick_system` lives in `lib.rs` (the fork's 7-line `main.rs` is kept), `rfd` is a desktop-only target dependency, and the picker switch/transport hide the system picker on Android (SAF and Forge's own picker unchanged, `.fpkg` still listed).
 
+### 8.3 Automatic upstream sync with the ARM64 APK as a hard gate (PRs #42–#43)
+
+**Recorded rule (`FORK_RULES.md`, non-negotiable):** the fork must stay current with
+`quer3q/ps5-dump-forge` **and** keep a current ARM64 (`arm64-v8a`) APK buildable at all times. No
+later prompt or instruction relaxes either condition.
+
+**Lock fix (PR #42, main `cf9e33b`):** the v0.7.4 sync had bumped `ureq-proto` to `0.7.4` while
+keeping 0.7.3's checksum (a version-bump regex went too far). crates.io has no `ureq-proto 0.7.4`
+and `ureq 3.6.1` requires `^0.7.3`, so cargo refused the lock
+(`failed to select a version for the requirement ureq-proto = "^0.7.3" (locked to 0.7.4)`) and the
+Android ARM64 build (`53177970278`) plus CI (`53177970240`) failed. Restored `ureq-proto 0.7.3`;
+already usable from the same commit is fork-side tooling that keeps the bump correct (next item).
+
+| Run | Result | Notes |
+|---|---|---|
+| `53177970278` | ❌ Android (main, `5d7328d`) | `ureq-proto` locked to a nonexistent 0.7.4. Fixed by PR #42 (`cf9e33b`). |
+| `53179793262` | ✅ Android ARM64 Release (main, `cf9e33b`) | Verified end-to-end after the lock fix. |
+
+**Sync pipeline (this change):**
+
+| File | Purpose |
+|---|---|
+| `scripts/sync-upstream.sh` | One pass: fetch upstream + target branch, merge upstream in a temporary worktree, reconcile the entry point (upstream `main.rs` three-way merged into `lib.rs`, `main.rs` kept as the desktop shim), align versions, align `@tauri-apps/*` to the Rust `tauri` minor, repair + check the IPC surface, `cargo fmt`, build the frontend, build **and verify the ARM64 APK** (`scripts/release-android.sh`) before pushing, then a normal push that refuses if the branch moved. |
+| `scripts/check-entrypoint.py` | Guards the IPC surface: declared commands, `generate_handler!`, `build.rs` `COMMANDS` and `capabilities/default.json` must agree; the 11 Android commands must be present; `--repair` aligns `build.rs` / capabilities after a merge. |
+| `scripts/align-version.py` | `Cargo.toml` is the source of truth for `tauri.conf.json`, `package.json`, `package-lock.json` and the workspace blocks of both `Cargo.lock` files — only `ps5-dump-forge-*` packages, never other crates (the `ureq-proto` mistake cannot recur). |
+| `scripts/align-tauri-npm.py` | Keeps `@tauri-apps/api` and `@tauri-apps/cli` on the Rust `tauri` minor (the Android build hard-fails past it, see `53137838317`). |
+| `app/src-tauri/src/lib.rs.upstream-base` | Records the upstream SHA `lib.rs` was derived from (`519b13a`, v0.7.4). |
+| `.github/workflows/upstream-sync.yml` | Rewritten: *Run workflow* (or the 6-hour schedule) checks upstream by SHA and the entry-point base, then runs the sync with the APK verification, and dispatches `release.yml` at the exact validated commit (`release.yml` gained a `source_ref` input and every checkout now builds that commit). |
+| `FORK_RULES.md` | The two conditions, plus the fork-owned file list and the ADR of *why*. |
+
+**Conflict policy encoded:** fork-owned files (the Android workflow, `release.yml`,
+`release-android.sh`, `lib.rs`, `android.rs`, `android-overlay/**`, `tauri.android.conf.json`,
+`build.rs`, the reports) keep the fork version; documentation conflicts are union-merged; anything
+else that conflicts refuses the sync with the file list, leaving `main` untouched. The script also
+asserts the APK-critical files and `mobile_entry_point` still exist and that no conflict markers
+were committed.
+
+**Simulated upstream tests (local):** an upstream that adds a command + `build.rs` + capability
+(merged and reconciled once), bumps the workspace to 0.7.5 (versions aligned, `fuzz/Cargo.lock`
+was the one file behind), adds README rows (union-merged, both sides kept), and bumps the tauri
+crate + npm to 2.13 (npm aligned back to the Rust minor) all sync cleanly; a genuinely conflicting
+source change correctly aborts before pushing. Idempotency verified: a second run reports
+`has_update=false`.
+
+**Documentation:** `README.ru.md` and `README.zh.md` gained the Android (ARM64) section and
+platform-table row so all four READMEs stay in sync (`AGENTS.md`); `AGENTS.md` points at
+`FORK_RULES.md`.
+
 ---
 
 ## 9. Migration Plan for PS5Upload v14.0.23
 
-1. Create pristine worktree at `v14.0.23` using the procedure in `vendor/README.md`; regenerate the 37-patch series against it.
+1. Create pristine worktree at `v14.0.23` using the procedure in `vendor/README.md`; regenerate the 38-patch series against it.
 2. Resolve conflicts file-by-file, starting with `build.rs`, `stream.rs`, `source.rs`, `cnt_write.rs`, `playgo.rs`, `ps4_pkg_write.rs`; preserve `0001`, `0002`, `0003`, `0005`, `0006`, `0021`, `0037`, `0038` semantics verbatim.
 3. Port genuinely useful v14 engine additions (e.g. `addon_ids`, `ps4_trophy`, `durable`) only where they do not alter Forge's FPKG byte layout.
 4. Gate every rebased patch with `fmt`, `clippy -D warnings`, and `cargo test -p ps5upload-fpkg -p ps5upload-pkg --release`.
@@ -190,14 +238,14 @@ Main CI `53111670997` then passed on `main` with the upgraded lockfile, includin
 | All engines audited | ✅ Yes (§2, §3) |
 | Newer valid versions identified | ✅ Yes (`v14.0.23`, `zstd 0.14.6`, `lz4_flex 0.14.2`, `zstd-sys 2.2.1`, `blake3 1.8.9`, `flate2 1.2.0`, `ampr-emu-ng v0.5.4`) |
 | All compatible upgrades applied | ✅ **Yes** — batch 1: `zstd-sys 2.2.1+zstd.1.6.0`, `blake3 1.8.9`, `flate2 1.2.0` (`fb47a09`, `53107775014`); batch 2: `zstd 0.14.6` / `zstd-safe 8.5.0` (`53109815337`) and `lz4_flex 0.14.2` (`53111676851`); batch 3: 13 semver updates incl. `rustls 0.23.49`, `ureq 3.6.1`, `serde 1.0.230`, `sha2 0.11.3`, `toml 1.2.3` (`0193583`, `53137838625`); main CI `53111670997` and `53145561800` ✅ (tauri family intentionally held at 2.12.1, see §8.2) |
-| Forge-specific patches preserved | ✅ Yes (all 38 intact) |
+| Forge-specific patches preserved | ✅ Yes (all 39 intact, through `0040`) |
 | Build successful | ✅ Upgraded lockfile verified by full `fmt` + `clippy -D warnings` + `cargo test --release` (`53107775014`, `53109815337`, `53111676851`); PS5 payload build in main CI `53111670997`; release `v0.7.3` (`53099053089`) passed |
 | Existing tests successful | ✅ 664 `cargo test --release` + `cargo fmt` + `cargo clippy -D warnings` passed on upgraded lockfile (`53107775014`, `53109815337`, `53111676851`); main CI `53111670997` (test + ps5 + fsck) passed |
 | Conversion outputs verified | ⏸ Not run (no fixtures / no Rust locally) |
 | Untested limits stated explicitly | ✅ Yes (§6, §7) |
 | Final report delivered | ✅ This file + `ENGINE_UPGRADE_STATUS.html` |
 
-**Conclusion:** The audit and all compatible, verifiable dependency upgrades (including the previously deferred `zstd 0.14.x` wrapper) are **complete and CI-verified**. The `ps5upload v13.1.18 → v14.0.23` rebase (25/37 patch collisions) and real-PS5 console validation remain outstanding and are documented in §3 and §9; the mission is **not declared fully complete** until those are executed and verified on hardware, with PS5 output compatibility as the deciding criterion.
+**Conclusion:** The audit and all compatible, verifiable dependency upgrades (including the previously deferred `zstd 0.14.x` wrapper) are **complete and CI-verified**. The `ps5upload v13.1.18 → v14.0.23` rebase (25/38 patch collisions) and real-PS5 console validation remain outstanding and are documented in §3 and §9; the mission is **not declared fully complete** until those are executed and verified on hardware, with PS5 output compatibility as the deciding criterion.
 
 ---
 *Companion visual status report: `ENGINE_UPGRADE_STATUS.html`*

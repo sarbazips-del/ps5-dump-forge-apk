@@ -1,17 +1,36 @@
 name: Upstream Sync & Auto Release
 
-# Checks the upstream repository (quer3q/ps5-dump-forge) every 6 hours (or manually via
-# "Run workflow"). When a new upstream release tag is published, it cleanly merges it into
-# this fork's main branch, pushes the tag, and triggers release.yml so all standalone
-# platform binaries (.exe, .elf, .apk, .dmg, .AppImage, CLIs — no zip) are built and
-# published automatically to GitHub Releases.
+# One button (Actions > Upstream Sync & Auto Release > Run workflow) or the 6-hour schedule keeps
+# both FORK_RULES.md conditions true at once:
+#
+#   1. current with upstream: `quer3q/ps5-dump-forge` main is merged into `main`;
+#   2. the ARM64 (`arm64-v8a`) APK still builds: the and merged tree is built and verified
+#      (`scripts/release-android.sh`) *before* anything is pushed.
+#
+# scripts/sync-upstream.sh does the work in a temporary worktree: it merges upstream, reconciles
+# the Android entry point (upstream's `app/src-tauri/src/main.rs` three-way merged into the fork's
+# `lib.rs`), aligns versions, repairs and checks the IPC surface, builds the frontend and the APK,
+# and only then pushes. A conflict it cannot resolve, or an APK that does not build or verify,
+# leaves `main` untouched and fails the run.
+#
+# A validated push (or force_release) then dispatches Release at that exact commit, so the
+# already-verified APK, the Windows build and the PS5 payload are published together.
 on:
   schedule:
     - cron: "0 */6 * * *"
   workflow_dispatch:
     inputs:
+      target_ref:
+        description: "Branch to sync (defaults to main)"
+        type: string
+        default: "main"
+        required: true
+      dry_run:
+        description: "Validate the merge and the APK build without pushing or releasing"
+        type: boolean
+        default: false
       force_release:
-        description: "Trigger a full multi-platform release build even if already up to date"
+        description: "Dispatch a release even when the branch is already current"
         type: boolean
         default: false
 
@@ -25,64 +44,186 @@ concurrency:
 
 env:
   UPSTREAM_REPO: quer3q/ps5-dump-forge
+  TARGET_REF: ${{ inputs.target_ref || 'main' }}
+  ANDROID_COMPILE_SDK: "35"
+  ANDROID_BUILD_TOOLS: "35.0.0"
+  ANDROID_NDK_VERSION: "27.2.12479018"
 
 jobs:
-  sync-and-release:
-    name: sync upstream & trigger full release
+  check:
+    name: Check upstream main by SHA
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    outputs:
+      has_update: ${{ steps.compare.outputs.has_update }}
+      target_sha: ${{ steps.compare.outputs.target_sha }}
+      upstream_sha: ${{ steps.compare.outputs.upstream_sha }}
     steps:
-      - name: Checkout fork main
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ inputs.target_ref || 'main' }}
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
 
-      - name: Check latest upstream release tag
-        id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Fetch and compare branch heads
+        id: compare
         run: |
-          upstream_tag=$(gh api "repos/${UPSTREAM_REPO}/releases/latest" --jq '.tag_name // empty' 2>/dev/null || true)
-          if [[ -z "$upstream_tag" ]]; then
-            echo "No upstream release found yet."
+          set -euo pipefail
+          git check-ref-format --branch "$TARGET_REF" >/dev/null
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags origin "+refs/heads/${TARGET_REF}:refs/remotes/origin/${TARGET_REF}"
+          git fetch --no-tags upstream "+refs/heads/main:refs/remotes/upstream/main"
+          target_sha=$(git rev-parse --verify "refs/remotes/origin/${TARGET_REF}")
+          upstream_sha=$(git rev-parse --verify refs/remotes/upstream/main)
+          echo "target_sha=$target_sha" >> "$GITHUB_OUTPUT"
+          echo "upstream_sha=$upstream_sha" >> "$GITHUB_OUTPUT"
+          base_sha=$(git show "${target_sha}:app/src-tauri/src/lib.rs.upstream-base" 2>/dev/null | tr -d '[:space:]' || true)
+          if git merge-base --is-ancestor "$upstream_sha" "$target_sha" && [[ "$base_sha" == "$upstream_sha" ]]; then
+            echo "Upstream $upstream_sha and the Android entry point are already synchronized with $TARGET_REF."
             echo "has_update=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "upstream_tag=$upstream_tag" >> "$GITHUB_OUTPUT"
-          if gh release view "$upstream_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $upstream_tag already exists in $GITHUB_REPOSITORY."
-            echo "has_update=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "New upstream release detected: $upstream_tag"
-            echo "has_update=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Merge upstream release into main (preserving fork features)
-        if: steps.check.outputs.has_update == 'true'
-        env:
-          TAG: ${{ steps.check.outputs.upstream_tag }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git" || true
-          git fetch --no-tags upstream "refs/tags/${TAG}:refs/remotes/upstream/${TAG}"
-          if ! git merge --no-edit "refs/remotes/upstream/${TAG}"; then
-            git merge --abort || true
-            echo "::error::Automatic merge of upstream ${TAG} conflicted with fork customizations. Resolve conflicts manually on main, then run Release workflow."
+          if ! git merge-base "$target_sha" "$upstream_sha" >/dev/null; then
+            echo "::error::Upstream and $TARGET_REF have no merge base; refusing an unrelated-history merge."
             exit 1
           fi
-          git push origin main
+          echo "Upstream $upstream_sha needs syncing into $TARGET_REF (entry-point base: ${base_sha:-none})."
+          echo "has_update=true" >> "$GITHUB_OUTPUT"
 
-      - name: Trigger full standalone multi-platform Release build
-        if: steps.check.outputs.has_update == 'true' || inputs.force_release
+  sync:
+    name: Merge upstream, verify the ARM64 APK, push
+    needs: check
+    if: needs.check.outputs.has_update == 'true' || inputs.dry_run == true || inputs.force_release == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      # The merge runs in a detached worktree; keep Cargo output in the checkout so the caches
+      # above hold the ARM64 artifacts instead of an empty directory.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    outputs:
+      merge_sha: ${{ steps.merge.outputs.merge_sha }}
+      pushed: ${{ steps.merge.outputs.pushed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.target_ref || 'main' }}
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: Install Android SDK components & NDK (ARM64 only)
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMGR" --licenses >/dev/null || true
+          "$SDKMGR" \
+            "platform-tools" \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "ndk;${ANDROID_NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$SDK/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Install the pinned Rust toolchain and the Android target
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add aarch64-linux-android
+          rustc -Vv
+          rustup target list --installed
+
+      - name: Cache Cargo registry and ARM64 build artifacts
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/aarch64-linux-android/
+          key: cargo-android-arm64-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-android-arm64-
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('app/src-tauri/android-overlay/**') }}
+          restore-keys: |
+            gradle-android-
+
+      - name: Merge upstream, reconcile, verify the ARM64 APK
+        id: merge
+        env:
+          PUSH: ${{ inputs.dry_run != true }}
+          FORCE: ${{ inputs.dry_run == true || inputs.force_release == true }}
+          VALIDATE_ANDROID: "true"
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/sync-upstream.sh
+
+      - name: Keep the validated APK from the sync run
+        if: success() && steps.merge.outputs.merge_sha != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-android-sync
+          path: |
+            dist/ps5-dump-forge-*-android-arm64.apk
+            dist/ps5-dump-forge-*-android-arm64.apk.sha256
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    name: Dispatch the release for the validated commit
+    needs: [check, sync]
+    if: >-
+      always() &&
+      !cancelled() &&
+      !failure() &&
+      inputs.dry_run != true &&
+      (needs.sync.outputs.pushed == 'true' || inputs.force_release == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.sync.outputs.merge_sha || needs.check.outputs.target_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Resolve the tag and dispatch Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.check.outputs.upstream_tag }}
+          SYNC_SHA: ${{ needs.sync.outputs.merge_sha }}
+          CHECK_SHA: ${{ needs.check.outputs.target_sha }}
         run: |
-          if [[ -n "$TAG" && "${{ steps.check.outputs.has_update }}" == "true" ]]; then
-            gh workflow run release.yml --ref main -f publish_release=true -f release_tag="$TAG"
-          else
-            gh workflow run release.yml --ref main -f publish_release=true
+          set -euo pipefail
+          source_sha="${SYNC_SHA:-$CHECK_SHA}"
+          [[ "$(git rev-parse HEAD)" == "$source_sha" ]] || {
+            echo "::error::Checked out $(git rev-parse HEAD), expected $source_sha."
+            exit 1
+          }
+          cargo_ver=$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n1)
+          tag="v$cargo_ver"
+          # Never move an existing stable tag: a post-release upstream commit gets its own tag.
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            tag="v${cargo_ver}-sync-${source_sha:0:12}"
           fi
+          # Release builds the same commit the sync validated, not whatever main is by now.
+          gh workflow run release.yml --ref "${{ inputs.target_ref || 'main' }}" \
+            -f publish_release=true -f release_tag="$tag" -f source_ref="$source_sha"
+          echo "Dispatched Release for $source_sha as $tag"
