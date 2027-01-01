@@ -15,7 +15,7 @@ The complete corresponding source of every release is attached to that release a
 `vendor/ps5upload-pkg` (UFS2 reader, package inspection) are taken from ps5upload with a small
 local patch series (`vendor/patches/`, described in `vendor/README.md`).
 
-- Upstream: https://github.com/phantomptr/ps5upload, tag `v12.6.30` (`4174eee`)
+- Upstream: https://github.com/phantomptr/ps5upload, tag `v13.1.18` (`377cf24`), plus the local patch series in `vendor/patches/`
 - License: GNU General Public License, version 3 or (at your option) any later version.
   The GPL-3.0 text is in `LICENSE`.
 
@@ -161,7 +161,7 @@ SUCH DAMAGE.
 source archive `ampr-emu-ng-0.5.4-src.tar.gz` (https://github.com/quer3q/ampr-emu-ng, a Rust hard fork
 of drakmor's ampr_emu, GPL-3.0-or-later) that reads zstd and LZ4 packs; Forge embeds the release
 `libSceAmpr.sprx` and installs it into AMPR games and on zstd and LZ4 Pack. It compiles in libzstd
-(`zstd-sys` 2.1.3, BSD-3-Clause or GPL-2.0), `lz4_flex` 0.14.2 (MIT), `crc32fast` 1.5.5 and `cfg-if`
+(`zstd-sys` 2.2.1+zstd.1.6.0, BSD-3-Clause or GPL-2.0), `lz4_flex` 0.14.2 (MIT), `crc32fast` 1.5.6 and `cfg-if`
 1.0.5 (MIT or Apache-2.0), `iced-x86` 1.22.0 (MIT), `lazy_static` 1.5.1 (MIT or Apache-2.0) and
 `spin` 0.9.9 (MIT).
 Core's `fself.rs` is a Rust port of the fake-signed SELF layout that ampr-emu-ng's `tools/make_fself.py`
