@@ -5,7 +5,7 @@
 **Active fork:** https://github.com/sarbazips-del/ps5-dump-forge-apk  
 > Note: `https://github.com/sarbazips-del/ps5-dump-forge` (as written in the mission brief) returns HTTP 404; the real fork is `sarbazips-del/ps5-dump-forge-apk`.  
 **Branch of this report:** `arena/abd50104-ps5-dump-forge-apk`  
-**Status:** 🟢 **Audit complete; three audited Cargo.lock upgrades applied and verified by full Rust CI (`53107775014`); `ps5upload v14.0.23` rebase still pending** (see §7–§10).
+**Status:** 🟢 **Audit complete; fork synced to upstream `v0.7.3` (and `v0.7.4` next); dependency batches 1–3 verified by full Rust CI (`53107775014`, `53137838625`); `ps5upload v14.0.23` rebase still pending** (see §7–§10).
 
 ---
 
@@ -44,8 +44,8 @@
 | **lzma-rust2 (vendored)** | `0.22.0` + patch `0021` | unverified | **`0.22.0` + `0021`** | https://github.com/gyscos/lzma-rust2 | Patch `0021` bounds in-flight MT work units | 13.4 GB solid 7z: 143 s (1 thread) → 22 s (14 threads) @ 314 MiB | Required until upstream bounds the decoder itself | CI-gated | **Preserved (critical patch)** |
 | **unrar_sys / ZIP / RAR / 7z archive layer** | `0.5.8` | unverified | **`0.5.8`** | crates.io (UnRAR) | None | Native UnRAR extraction | License files shipped in every release | CI-gated | **Preserved** |
 | **blake3** | `1.8.7` | `1.8.9` | **`1.8.9`** | https://github.com/BLAKE3-team/BLAKE3 | `cargo update -p blake3 --precise 1.8.9` applied (fixes OOB reads in AVX2/AVX-512 asm) | Same algorithm output | Patch-level; `rayon` stays disabled (patch `0001` / PS5 payload) | `53107775014`: fmt + clippy + 664 tests ✅ | **Upgraded & verified ✅** |
-| **aes / sha2 / sha3 / crc32fast / ring / rustls** | `0.9.3` / `0.11.0` / `0.12.0` / `1.5.2` / `0.17.14` / `0.23.46` | unverified | **kept** | RustCrypto · crc32fast · ring · rustls | None | CRC-32C slicing-by-8 retained | FPKG integrity & TLS paths; no output changes allowed | CI-gated | **Preserved** |
-| **Tauri / Tokio / Rayon / Serde / reqwest / ureq / time** | `2.12.1` / `1.53.2` / `1.12.0` / `1.0.229` / `0.13.5` / `3.5.0` / `0.3.45` | unverified | **kept** | respective upstreams | None | Stable across desktop / PS5 payload / Android | Release `v0.7.3` passed end-to-end | CI + Android ARM64 Release ✅ | **Preserved** |
+| **aes / sha2 / sha3 / crc32fast / ring / rustls / ureq** | `0.9.3` / `0.11.0` / `0.12.0` / `1.5.6` / `0.17.14` / `0.23.46` / `3.5.0` | crates.io index | **`0.9.4` / `0.11.3` / `0.12.0` / `1.5.6` / `0.17.14` / `0.23.49` / `3.6.1`** | RustCrypto · crc32fast · ring · rustls · ureq | `cargo update` batch (`0193583`); `ureq` built with `rustls-no-provider` and `ring` installed as the process provider so no aws-lc-rs/cmake enters the PS5 payload | CRC-32C slicing-by-8 retained; rustls 0.23.49 deprecates `ring::default_provider` (no post-quantum) — allowed explicitly | FPKG integrity & TLS paths unchanged; PS5 payload build passes (`53145561800`) | `53137838625`: fmt + clippy `-D warnings` + 664 release tests ✅ | **Upgraded & verified ✅** |
+| **Tauri / Tokio / Rayon / Serde / reqwest / time** | `2.12.1` / `1.53.2` / `1.12.0` / `1.0.229` / `0.13.5` / `0.3.45` | `tauri 2.13.1` needs rustc 1.92; this repo pins 1.100 | **`2.12.1` kept / `serde 1.0.230` upgraded** | respective upstreams | `serde`, `serde_json 1.0.158`, `thiserror 2.0.30`, `toml 1.2.3`, `unicode-normalization 0.1.26`, `anyhow 1.0.106`, `libc 0.2.192`, `cc 1.16.0`, `getrandom 0.4.4` in the batch; tauri family held (cargo resolves 2.13.1 down to 2.11.6 here, and the mixed family fails to compile) | Stable across desktop / PS5 payload / Android | Release `v0.7.3` passed end-to-end | CI (`53145561800`) + Android ARM64 Release (`53145561792`) ✅ | **Serde batch upgraded ✅ / Tauri held** |
 | **Release / CI infrastructure** | `release.yml` fixed in PR #11 | — | **current** | this fork | Only Windows x86-64, PS5 ELF, Android ARM64 APK + `SHA256SUMS` + `payloads.json` + EN/FA changelog | Parallel 3-target release | `workflow_dispatch` run `53099053089` succeeded | `gh run view 53099053089` ✅ | **Verified ✅** |
 
 ---
@@ -158,6 +158,19 @@ Main CI `53111670997` then passed on `main` with the upgraded lockfile, includin
 
 **Run log note:** the `ps5` CI job is the build gate for the console ELF; actual console Runtime/Payload behaviour (AMPR runtime, PlayGo, payload update) remains untested on hardware as recorded in §6 and §7.
 
+### 8.2 Third batch — 2027-01-01 (semver-compatible dependency refresh + upstream sync), temporary workflow removed via PR #37
+
+| Run | Result | Notes |
+|---|---|---|
+| `53137838625` | ✅ fmt + clippy `-D warnings` + 664 release tests | Applies the audited semver-compatible batch to `Cargo.lock` (`0193583`): `aes 0.9.4`, `anyhow 1.0.106`, `cc 1.16.0`, `getrandom 0.4.4`, `libc 0.2.192`, `rustls 0.23.49`, `serde`/`serde_core`/`serde_derive 1.0.230`, `serde_json 1.0.158`, `sha2 0.11.3`, `thiserror 2.0.30`, `toml 1.2.3+spec-1.1.0`, `unicode-normalization 0.1.26`, `ureq 3.6.1` (+ `ureq-proto 0.7.3`). |
+| `53137838317` | ❌ Android build failed | Cause: npm refresh had moved `@tauri-apps/api` to 2.13.0 / cli to 2.13.1 while the Rust crate stayed at `tauri 2.12.1`; `tauri android build` rejects mismatched major/minor. Fixed by reverting those two ranges to `~2.12.1` (PR #38), keeping the rest of the npm refresh (`vite 8.4.6`, `@vitejs/plugin-react 6.4.0`, `react`/`react-dom 19.3.1`, `@types/react 19.3.4`, `postcss 8.5.35`). |
+| `53139978470` | ❌ CI `ps5` job failed (exit 101) | Cause: `ureq 3.6`'s `rustls` feature switches rustls's backend to **aws-lc-rs** (CHANGELOG: "Default to aws-lc-rs for rustls"), pulling `aws-lc-sys` + `cmake`; `cmake` is not in `ps5/Dockerfile` and aws-lc-sys does not build for the PS5 payload target. Fixed in PR #39: `ureq` now uses `rustls-no-provider` + `rustls-webpki-roots`, and `ring_provider()` installs *ring* as the process-wide rustls provider once before any agent (the Sony agent still names its own provider); `Cargo.lock` dropped `aws-lc-rs`, `aws-lc-sys`, `cmake`. |
+| `53145561800` (`bbec164`) | ✅ `ps5` (full PS5 ELF build + entry test), `fsck`, `fsck-ufs`, `fuzz`, `test` on ubuntu/windows/ubuntu-arm/windows-arm all success; macOS jobs starved of runners (queued, auto-rerun by `retry.yml`, attempt 3) | Android ARM64 Release `53145561792` ✅ |
+
+**Kept at `tauri 2.12.1`:** a plain `cargo update` or `cargo update -p tauri --precise 2.13.1` resolves this workspace **down** to `tauri 2.11.6` / `tauri-runtime 2.11.3` / `tauri-runtime-wry 2.11.4` / `wry 0.55.1` / `muda 0.19.3` / `tray-icon 0.24.2` (probe runs `53137165749`, `53137602112`), and that mixed family does not compile (`error[E0599]: no variant ... UnexpectedMenuKind`). Upgrading the tauri family needs `rustc >= 1.92` for `tauri 2.13.1` / `tauri-build 2.8.1` / `wry 0.58.3` / `tao 0.38.1` / `gtk 0.19` / `webkit2gtk 3.x` / `muda 0.22.3` / `tray-icon 0.27.0`; the repository pins `rust-version = "1.100"` in `Cargo.toml`, `rust-toolchain.toml`, `ps5/Dockerfile` and `scripts/test-freebsd.sh` (bumped together per `AGENTS.md`), so the family stays on 2.12.1 until that toolchain bump is done deliberately.
+
+**Upstream sync (fork catch-up, PRs #23–#25):** the fork now carries upstream `431ebd6`, `0b80d35` and `b95ad31` (Make patch naming `patchName`, optional system file picker over `rfd 0.17.2` with all 12 locales, `retry.yml`; documentation/notice fixes). Fork adaptations: `pick_system` lives in `lib.rs` (the fork's 7-line `main.rs` is kept), `rfd` is a desktop-only target dependency, and the picker switch/transport hide the system picker on Android (SAF and Forge's own picker unchanged, `.fpkg` still listed).
+
 ---
 
 ## 9. Migration Plan for PS5Upload v14.0.23
@@ -176,7 +189,7 @@ Main CI `53111670997` then passed on `main` with the upgraded lockfile, includin
 |---|---|
 | All engines audited | ✅ Yes (§2, §3) |
 | Newer valid versions identified | ✅ Yes (`v14.0.23`, `zstd 0.14.6`, `lz4_flex 0.14.2`, `zstd-sys 2.2.1`, `blake3 1.8.9`, `flate2 1.2.0`, `ampr-emu-ng v0.5.4`) |
-| All compatible upgrades applied | ✅ **Yes** — batch 1: `zstd-sys 2.2.1+zstd.1.6.0`, `blake3 1.8.9`, `flate2 1.2.0` (`fb47a09`, `53107775014`); batch 2: `zstd 0.14.6` / `zstd-safe 8.5.0` (`53109815337`) and `lz4_flex 0.14.2` (`53111676851`); main CI `53111670997` ✅ |
+| All compatible upgrades applied | ✅ **Yes** — batch 1: `zstd-sys 2.2.1+zstd.1.6.0`, `blake3 1.8.9`, `flate2 1.2.0` (`fb47a09`, `53107775014`); batch 2: `zstd 0.14.6` / `zstd-safe 8.5.0` (`53109815337`) and `lz4_flex 0.14.2` (`53111676851`); batch 3: 13 semver updates incl. `rustls 0.23.49`, `ureq 3.6.1`, `serde 1.0.230`, `sha2 0.11.3`, `toml 1.2.3` (`0193583`, `53137838625`); main CI `53111670997` and `53145561800` ✅ (tauri family intentionally held at 2.12.1, see §8.2) |
 | Forge-specific patches preserved | ✅ Yes (all 38 intact) |
 | Build successful | ✅ Upgraded lockfile verified by full `fmt` + `clippy -D warnings` + `cargo test --release` (`53107775014`, `53109815337`, `53111676851`); PS5 payload build in main CI `53111670997`; release `v0.7.3` (`53099053089`) passed |
 | Existing tests successful | ✅ 664 `cargo test --release` + `cargo fmt` + `cargo clippy -D warnings` passed on upgraded lockfile (`53107775014`, `53109815337`, `53111676851`); main CI `53111670997` (test + ps5 + fsck) passed |

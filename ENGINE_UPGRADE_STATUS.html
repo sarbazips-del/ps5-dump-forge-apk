@@ -90,7 +90,7 @@
       <span class="meta-chip">مرجع بالادستی: <code>quer3q/ps5-dump-forge</code></span>
       <span class="meta-chip">نسخهٔ فعلی: <code>0.7.3</code></span>
       <span class="meta-chip">شاخهٔ کاری: <code>arena/abd50104-ps5-dump-forge-apk</code></span>
-      <span class="meta-chip">ارتقاهای تأییدشده: <code>zstd 0.14.6</code> / <code>zstd-safe 8.5.0</code> · <code>zstd-sys 2.2.1+c1.6.0</code> · <code>blake3 1.8.9</code> · <code>lz4_flex 0.14.2</code> · <code>flate2 1.2.0</code></span>
+      <span class="meta-chip">ارتقاهای تأییدشده: <code>zstd 0.14.6</code> / <code>zstd-safe 8.5.0</code> · <code>zstd-sys 2.2.1+c1.6.0</code> · <code>blake3 1.8.9</code> · <code>lz4_flex 0.14.2</code> · <code>flate2 1.2.0</code> · <code>rustls 0.23.49</code> · <code>ureq 3.6.1</code> · <code>serde 1.0.230</code> · <code>sha2 0.11.3</code> · <code>toml 1.2.3</code></span>
     </div>
   </div>
 </header>
@@ -116,7 +116,7 @@
     <div class="kpi"><div class="label">تست‌های واحد موجود</div><div class="value">664</div><div class="hint">در crates و کدهای vendored</div></div>
     <div class="kpi"><div class="label">Runtime امپر PS5</div><div class="value">v0.5.4</div><div class="hint"><span class="pill p-ok">آخرین نسخهٔ پایدار</span></div></div>
     <div class="kpi"><div class="label">وضعیت ریلیز</div><div class="value">موفق ✅</div><div class="hint">۳ هدف + SHA256SUMS + چینج‌لاگ دوزبانه</div></div>
-    <div class="kpi"><div class="label">ارتقاهای امن اعمال‌شده</div><div class="value">6 ✅</div><div class="hint">CI <code>53109815337</code> · <code>53111676851</code> · CI main <code>53111670997</code></div></div>
+    <div class="kpi"><div class="label">ارتقاهای امن اعمال‌شده</div><div class="value">۱۹ ✅</div><div class="hint">دستهٔ ۱ و ۲ (۶ مورد) + دستهٔ ۳ (۱۳ مورد) — CI <code>53137838625</code> و CI main <code>53145561800</code></div></div>
   </div>
   <div class="callout green"><strong>تأییدشده:</strong> آخرین اجرای «New workflow» (<code>53099053089</code>) با موفقیت کامل انجام شد و ریلیز <code>v0.7.3</code> شامل <code>windows-x86-64.exe</code>، CLI، <code>ps5.elf</code>، <code>android-arm64.apk</code>، <code>SHA256SUMS</code> و <code>payloads.json</code> منتشر گردید. خطای عدم تطابق <code>dist/</code> برطرف و از طریق PR #11 روی <code>main</code> ادغام شد.</div>
 </section>
@@ -129,14 +129,14 @@
       <ul>
         <li>بالادستی رسمی: <code>quer3q/ps5-dump-forge</code> — آخرین ریلیز <code>v0.7.3</code> (۲۰۲۶-۱۲-۲۷).</li>
         <li>فورک فعال واقعی: <code>sarbazips-del/ps5-dump-forge-apk</code> (آدرس ذکرشدهٔ <code>sarbazips-del/ps5-dump-forge</code> در GitHub موجود نیست / 404).</li>
-        <li>همگام‌سازی محتوایی: درخت فورک بر مبنای upstream <code>v0.7.3</code> است به‌علاوهٔ <strong>۷۷ فایل تغییریافته</strong> (<span class="mono">+11,067 / −1,908</span>) شامل پشتیبانی اندروید، MobileNav، تقارن رابط، توضیحات دوزبانه، تابع <code>revealPath</code>، و پچ <code>0038</code>.</li>
+        <li>همگام‌سازی محتوایی: فورک روی upstream <code>v0.7.3</code> (شامل کامیت‌های <code>431ebd6</code>، <code>0b80d35</code>، <code>b95ad31</code>) قرار دارد و تغییرات اختصاصی فورک (اندروید، MobileNav، رابط، <code>revealPath</code>، پچ‌های ۰۰۳۸ به بعد) حفظ شده‌اند. بالادستی جدیدترین نسخه <code>v0.7.4</code> (<code>519b13a</code>) است که در مرحلهٔ بعد همگام می‌شود.</li>
         <li>گردش‌کار <code>upstream-sync.yml</code> هر ۶ ساعت ریلیز بالادستی را بررسی و در صورت تازگی، merge + ریلیز را اجرا می‌کند.</li>
       </ul>
     </div>
     <div class="card">
       <h4>زیرساخت و ابزارها</h4>
       <ul>
-        <li>Workflows: <code>ci.yml</code>، <code>release.yml</code>، <code>android.yml</code>، <code>upstream-sync.yml</code>.</li>
+        <li>Workflows: <code>ci.yml</code>، <code>release.yml</code>، <code>android.yml</code>، <code>retry.yml</code>، <code>upstream-sync.yml</code>.</li>
         <li>در CI: <code>cargo fmt --all --check</code>، <code>cargo clippy --workspace --all-targets --locked -- -D warnings</code>، <code>cargo test --workspace --locked --release</code>، تست‌های <code>ignored</code> حجمی، fuzz ۶۰ ثانیه‌ای و <code>fsck.exfat</code>.</li>
         <li>آخرین نسخهٔ رسمی ps5upload: <code>v14.0.23</code> (۲۰۲۷-۰۱-۰۱)؛ فورک از <code>v13.1.18</code> + بخشی از کامیت‌های بعدی (<code>5f013ea</code> / <code>f2afea34</code>) استفاده می‌کند.</li>
         <li>Repo رسمی Runtime: <code>quer3q/ampr-emu-ng</code> — آخرین ریلیز <code>v0.5.4</code> = نسخهٔ تعبیه‌شده در Forge.</li>
@@ -169,9 +169,9 @@
       <tr data-s="ok"><td class="engine">lzma-rust2 (vendored)</td><td><code>0.22.0</code> + پچ <code>0021</code></td><td>تأییدنشده</td><td><a href="https://github.com/gyscos/lzma-rust2">gyscos/lzma-rust2</a></td><td><span class="pill p-ok">پچ حیاتی</span></td><td>پچ <code>0021</code> جلوی تجمع نامحدود بافرهای رمزگشایی‌شده در <code>Lzma2ReaderMt</code> را می‌گیرد (۱۳٫۴ GB 7z: ۱۴ threads → ۲۲ ثانیه / ۳۱۴ MiB). تا زمانی که بالادست این محدودیت را رفع نکند، حفظ می‌شود.</td></tr>
       <tr data-s="ok"><td class="engine">unrar_sys</td><td><code>0.5.8</code></td><td>تأییدنشده</td><td>crates.io (UnRAR)</td><td><span class="pill p-neutral">حفظ‌شده</span></td><td>کد UnRAR و مجوز آن در هر بستهٔ ریلیز کپی می‌شود؛ ارتقا فقط پس از بررسی مجوز و سازگاری.</td></tr>
       <tr data-s="ok"><td class="engine">blake3</td><td><code>1.8.9</code> <span class="pill p-ok">ارتقا یافته</span></td><td><code>1.8.9</code> (GitHub)</td><td><a href="https://github.com/BLAKE3-team/BLAKE3">BLAKE3-team/BLAKE3</a></td><td><span class="pill p-ok">تأییدشده ✅</span></td><td>رفع out-of-bounds read در AVX2/AVX-512؛ feature <code>rayon</code> همچنان فعال نیست (پچ <code>0001</code> / PS5 payload).</td></tr>
-      <tr data-s="ok"><td class="engine">aes / sha2 / sha3 / crc32fast</td><td><code>0.9.3</code> / <code>0.11.0</code> / <code>0.12.0</code> / <code>1.5.2</code></td><td>تأییدنشده</td><td>RustCrypto / crc32fast</td><td><span class="pill p-ok">پایدار</span></td><td>CRC-32C slicing-by-8 و هش‌های PS5 در مسیر صحت بسته؛ تغییر الگوریتم/خروجی ممنوع است.</td></tr>
-      <tr data-s="ok"><td class="engine">ring / rustls / reqwest / ureq</td><td><code>0.17.14</code> / <code>0.23.46</code> / <code>0.13.5</code> / <code>3.5.0</code></td><td>تأییدنشده</td><td>مخازن مربوطه</td><td><span class="pill p-neutral">زیرساخت</span></td><td>مسیر ارتباطی Connect/Updater؛ بررسی advisoryها در مرحلهٔ بعد.</td></tr>
-      <tr data-s="ok"><td class="engine">Tauri / Tokio / Rayon / Serde</td><td><code>2.12.1</code> / <code>1.53.2</code> / <code>1.12.0</code> / <code>1.0.229</code></td><td>تأییدنشده</td><td>tauri-apps / tokio-rs / rayon-rs / serde-rs</td><td><span class="pill p-neutral">زیرساخت</span></td><td>پایدار در بیلدهای دسکتاپ، PS5 و Android؛ ارتقا به‌صورت جداگانه و با CI کامل.</td></tr>
+      <tr data-s="ok"><td class="engine">aes / sha2 / sha3 / crc32fast</td><td><code>0.9.4</code> / <code>0.11.3</code> / <code>0.12.0</code> / <code>1.5.6</code> <span class="pill p-ok">ارتقا یافته</span></td><td><code>aes 0.9.4</code> · <code>sha2 0.11.3</code></td><td>RustCrypto / crc32fast</td><td><span class="pill p-ok">تأییدشده ✅</span></td><td>در دستهٔ سوم (<code>53137838625</code>) ارتقا یافت. CRC-32C slicing-by-8 و هش‌های PS5 بدون تغییر خروجی.</td></tr>
+      <tr data-s="ok"><td class="engine">ring / rustls / reqwest / ureq</td><td><code>0.17.14</code> / <code>0.23.49</code> / <code>0.13.6</code> / <code>3.6.1</code> <span class="pill p-ok">ارتقا یافته</span></td><td><code>rustls 0.23.49</code> · <code>ureq 3.6.1</code></td><td>مخازن مربوطه</td><td><span class="pill p-ok">تأییدشده ✅</span></td><td>در دستهٔ سوم ارتقا یافت. نکتهٔ مهم: <code>ureq 3.6</code> در feature <code>rustls</code> بک‌اند <strong>aws-lc-rs</strong> را فعال می‌کند (نیازمند cmake و ناسازگار با payload PS5)؛ بنابراین updater از <code>rustls-no-provider</code> + نصب <code>ring</code> به‌عنوان provider فرایند استفاده می‌کند.</td></tr>
+      <tr data-s="up"><td class="engine">Tauri / Tokio / Rayon / Serde</td><td><code>2.12.1</code> / <code>1.53.2</code> / <code>1.12.0</code> / <code>1.0.230</code></td><td><code>tauri 2.13.1</code> (نیازمند rustc 1.92)</td><td>tauri-apps / tokio-rs / rayon-rs / serde-rs</td><td><span class="pill p-up">Tauri نگه داشته شد</span></td><td><code>serde</code>، <code>serde_json 1.0.158</code>، <code>thiserror 2.0.30</code>، <code>toml 1.2.3</code>، <code>anyhow 1.0.106</code>، <code>libc 0.2.192</code>، <code>cc 1.16.0</code>، <code>getrandom 0.4.4</code>، <code>unicode-normalization 0.1.26</code> ارتقا یافتند. خانوادهٔ Tauri روی <code>2.12.1</code> ماند چون <code>cargo update</code> در این workspace آن را به <code>2.11.6</code> برمی‌گرداند (خانوادهٔ ناهماهنگ کامپایل نمی‌شود) و <code>tauri 2.13.1</code> به rustc 1.92 نیاز دارد در حالی که مخزن 1.100 را پین کرده است.</td></tr>
     </tbody>
   </table></div>
   <p style="font-size:12px;color:var(--muted)">«تأییدنشده» یعنی در این محیط دسترسی به <code>crates.io</code> وجود ندارد و نمی‌توان آخرین نسخهٔ پایدار را بدون منبع رسمی معتبر اعلام کرد؛ این موارد در فاز بعدی با اتصال به منبع رسمی بررسی می‌شوند.</p>
@@ -211,7 +211,7 @@
 
 <section id="risk">
   <h2><span class="num">6</span> محدودیت‌های محیطی و موارد ارتقانشده <span class="pill p-info">شفاف‌سازی الزامی</span></h2>
-  <div class="callout green"><strong>ارتقاهای امن اعمال‌شده:</strong> در دو مرحله و با runner موقت GitHub Actions مجهز به Rust کامل و crates.io، شش وابستگی ارتقا یافتند: <code>zstd-sys 2.2.1+zstd.1.6.0</code>، <code>blake3 1.8.9</code>، <code>flate2 1.2.0</code> (اجرای <code>53107775014</code>)، سپس <code>zstd 0.14.6</code> / <code>zstd-safe 8.5.0</code> (اجرای <code>53109815337</code>) و <code>lz4_flex 0.14.2</code> (اجرای <code>53111676851</code>). هر دو مرحله با <code>cargo fmt</code>، <code>cargo clippy -D warnings</code> و ۶۶۴ تست Release تأیید شدند و CI اصلی <code>53111670997</code> روی <code>main</code> شامل ساخت کامل ELF PS5 (<code>scripts/release-ps5.sh</code>) و fsck.exFAT/UFS/macOS سبز است. گردش‌کار موقت پس از استفاده حذف شد.</div>
+  <div class="callout green"><strong>ارتقاهای امن اعمال‌شده:</strong> در سه مرحله و با runner موقت GitHub Actions مجهز به Rust کامل و crates.io، نوزده وابستگی ارتقا یافتند: دستهٔ ۱ — <code>zstd-sys 2.2.1+zstd.1.6.0</code>، <code>blake3 1.8.9</code>، <code>flate2 1.2.0</code> (اجرای <code>53107775014</code>)؛ دستهٔ ۲ — <code>zstd 0.14.6</code> / <code>zstd-safe 8.5.0</code> (اجرای <code>53109815337</code>) و <code>lz4_flex 0.14.2</code> (اجرای <code>53111676851</code>)؛ دستهٔ ۳ — ۱۳ مورد semver شامل <code>rustls 0.23.49</code>، <code>ureq 3.6.1</code>، <code>serde 1.0.230</code>، <code>serde_json 1.0.158</code>، <code>sha2 0.11.3</code>، <code>aes 0.9.4</code>، <code>toml 1.2.3</code>، <code>thiserror 2.0.30</code>، <code>anyhow 1.0.106</code>، <code>libc 0.2.192</code>، <code>cc 1.16.0</code>، <code>getrandom 0.4.4</code>، <code>unicode-normalization 0.1.26</code> (اجرای <code>53137838625</code>). هر سه مرحله با <code>cargo fmt</code>، <code>cargo clippy -D warnings</code> و ۶۶۴ تست Release تأیید شدند و CI اصلی <code>53145561800</code> شامل ساخت کامل ELF PS5 (<code>scripts/release-ps5.sh</code>)، fsck.exFAT/UFS، fuzz و تست‌های ویندوز/لینوکس سبز است (دو جاب مک‌اواس به‌دلیل کمبود runner در صف‌اند و <code>retry.yml</code> خودکار تکرارشان می‌کند). گردش‌کار موقت پس از هر مرحله حذف شد.</div>
   <div class="callout red"><strong>محدودیت باقی‌مانده:</strong> محیط این sandbox فاقد <code>rustc</code>/<code>cargo</code> و دسترسی به <code>crates.io</code> است؛ بنابراین rebase ۳۷ پچ برای <code>ps5upload v14.0.23</code> (۲۵ برخورد فایلی) و تست واقعی PS5/فرمت با dump بازی در اینجا ممکن نیستند و در <code>ENGINE_UPGRADE_REPORT.md</code> به‌صورت صریح ثبت شده‌اند.</div>
   <ul>
     <li><strong>ارتقای <code>ps5upload</code> به <code>v14.0.23</code>:</strong> هنوز اعمال نشده — نیاز به بررسی diff و انتقال ۳۷ پچ، سپس CI سبز.</li>
@@ -219,7 +219,7 @@
     <li><strong><code>ampr-emu-ng</code>:</strong> ارتقا لازم نیست (هم‌اکنون <code>v0.5.4</code>).</li>
     <li><strong>تست واقعی PS5 / <code>libSceAmpr.sprx</code>:</strong> در این محیط ممکن نیست؛ هر قابلیت وابسته به کنسول باید روی PS5 واقعی تأیید شود و صرف موفقیت کامپایل به‌معنای تأیید عملکرد نیست.</li>
     <li><strong>نمونهٔ dump واقعی بازی:</strong> در مخزن وجود ندارد؛ آزمون‌های تبدیل exFAT/FPKG/FFPKG/FFPFS/FFPFSC/PKG و Update/DLC به fixture و اجرای CI نیاز دارند.</li>
-    <li><strong>آخرین نسخه‌های crates.io:</strong> بدون دسترسی به <code>crates.io</code> به‌طور دقیق تأیید نشده‌اند؛ از ارتقای کورکورانه با <code>cargo update</code> خودداری می‌شود.</li>
+    <li><strong>آخرین نسخه‌های crates.io:</strong> اکنون از طریق آینهٔ <code>crates.io-index</code> بررسی شده‌اند؛ نسخه‌های semver-compatible اعمال شد. <code>sevenz-rust2</code> (تا <code>0.30.0</code>)، <code>lzma-rust2</code> (تا <code>0.27.0</code>) و <code>tauri 2.13.1</code> عمداً ارتقا نیافتند (به‌ترتیب: نیازمند تست زمان‌بندی آرشیو ۱۳٫۴ GB، پچ حیاتی <code>0021</code>، و نیازمند rustc 1.92).</li>
   </ul>
 </section>
 
